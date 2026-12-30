@@ -1,0 +1,69 @@
+:root {
+  /* Calm warm off-white & light neutral surfaces */
+  --bg-canvas: #f5f1e6;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f0efe9;
+  --bg-surface-hover: #eae8e0;
+  --bg-glass: #ffffff;
+  --bg-glass-strong: #faf9f6;
+
+  /* Crisp hairline neutral borders */
+  --border-subtle: #e3e0d7;
+  --border-strong: #ccc8bc;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Charcoal & neutral ink hierarchy */
+  --text-primary: #181c19;
+  --text-secondary: #434854;
+  --text-muted: #6b7280;
+
+  /* Restrained energy green (primary) & muted operational blue (secondary) */
+  --accent-green: #375d46;
+  --accent-green-hover: #284633;
+  --accent-green-dim: #e5f0e2;
+  --accent-cyan: #245678;
+  --accent-cyan-dim: #e8f3f7;
+
+  /* Semantic state colors (always paired with explicit text/icon) */
+  --status-success: #375d46;
+  --status-warning: #b45309;
+  --status-warning-dim: #ffead8;
+  --status-danger: #dc2626;
+  --status-danger-dim: #fef2f2;
+
+  /* Shadows & Radii */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --shadow-overlay: 0 8px 24px rgba(15, 23, 42, 0.09);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --sidebar-width: 194px;
+  --topbar-height: 56px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 150ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

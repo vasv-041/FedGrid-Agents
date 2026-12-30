@@ -1,0 +1,3216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FedGrid Agents — Illustrated Smart City Street Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-page: #F6F3EE;
+      --bg-panel: #FFFFFF;
+      --border-panel: #E4DED3;
+      --shadow-soft: 0 4px 16px rgba(31, 41, 51, 0.08);
+      --ink: #1F2933;
+      --ink-secondary: #5F6B76;
+      --primary: #0F766E;
+      --primary-hover: #0B5C56;
+      --hero-red: #E5483A;
+      --sun-yellow: #F5B83D;
+      --success: #4C9F70;
+      --info: #3B82F6;
+      --warning: #F59E0B;
+      --error: #DC2626;
+      --font-head: 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-page);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 13.5px;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-frame {
+      display: grid;
+      grid-template-rows: 58px 1fr 48px;
+      width: 100vw;
+      height: 100vh;
+      background: var(--bg-page);
+    }
+
+    /* Top HUD Bar */
+    .hud-top {
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-panel);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 20;
+      box-shadow: 0 2px 8px rgba(31, 41, 51, 0.04);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-head);
+      font-weight: 800;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-family: var(--font-head);
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .clock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-page);
+      border: 1px solid var(--border-panel);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hud-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+
+    .btn {
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 6px 12px;
+      border: 1px solid var(--border-panel);
+      background: var(--bg-panel);
+      color: var(--ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+    }
+
+    .btn:hover {
+      background: #EFEAE1;
+      border-color: #D2C9B8;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn-hero {
+      background: #FFF1EF;
+      border-color: #F4B9B3;
+      color: #B42B1F;
+    }
+
+    .btn-hero.active {
+      background: var(--hero-red);
+      border-color: var(--hero-red);
+      color: #FFFFFF;
+    }
+
+    .speed-group {
+      display: inline-flex;
+      background: var(--bg-page);
+      border: 1px solid var(--border-panel);
+      border-radius: 999px;
+      padding: 2px;
+    }
+
+    .speed-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .speed-btn.active {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+
+    .wind-gauge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--bg-page);
+      border: 1px solid var(--border-panel);
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 12px;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .wind-arrow {
+      display: inline-block;
+      transition: transform 250ms ease;
+      color: var(--primary);
+      font-weight: 800;
+    }
+
+    /* Main Workspace */
+    .stage-area {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    canvas#streetCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    canvas#streetCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* Floating Left & Right Panels */
+    .side-panel {
+      position: absolute;
+      top: 14px;
+      bottom: 14px;
+      width: 248px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border-panel);
+      border-radius: 16px;
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 12;
+    }
+
+    .side-panel.left {
+      left: 14px;
+    }
+
+    .side-panel.right {
+      right: 14px;
+      width: 268px;
+    }
+
+    .panel-head {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border-panel);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-head h2 {
+      margin: 0;
+      font-family: var(--font-head);
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .panel-body {
+      padding: 10px 12px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .node-row {
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border-panel);
+      background: #FAF8F4;
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    .node-row:hover {
+      background: #F1EDE4;
+    }
+
+    .node-row.selected {
+      border-color: var(--primary);
+      background: #EDF7F6;
+    }
+
+    .node-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 5px;
+    }
+
+    .node-name {
+      font-weight: 700;
+      font-size: 12.5px;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .node-kwh {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      height: 6px;
+      width: 100%;
+      border-radius: 999px;
+      background: #E4DED3;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--primary);
+      transition: width 240ms ease;
+    }
+
+    .node-sub {
+      margin-top: 5px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .detail-kv {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .kv-box {
+      padding: 8px 10px;
+      background: var(--bg-page);
+      border: 1px solid var(--border-panel);
+      border-radius: 10px;
+    }
+
+    .kv-label {
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .kv-val {
+      margin-top: 2px;
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .policy-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: #E7F4F2;
+      color: var(--primary);
+    }
+
+    .hint-overlay {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border-panel);
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      box-shadow: var(--shadow-soft);
+      pointer-events: none;
+      z-index: 10;
+      white-space: nowrap;
+    }
+
+    /* Bottom Strip */
+    .hud-bottom {
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-panel);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 20;
+    }
+
+    .status-chips {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-panel);
+      background: var(--bg-page);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chip-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .grid-meter {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+      flex-shrink: 0;
+    }
+
+    .ticker-box {
+      flex: 1;
+      min-width: 180px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      text-align: right;
+    }
+
+    @media (max-width: 1040px) {
+      .side-panel {
+        width: 210px;
+      }
+      .side-panel.right {
+        width: 220px;
+      }
+      .ticker-box {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-frame">
+    <!-- Top HUD -->
+    <header class="hud-top">
+      <div class="brand-group">
+        <div class="brand-dot">FG</div>
+        <div class="brand-title">FedGrid Street</div>
+        <div class="clock-pill" id="clockPill">--</div>
+      </div>
+
+      <div class="hud-controls">
+        <button class="btn btn-primary" id="playPauseBtn" type="button">Pause</button>
+        <div class="speed-group" role="group" aria-label="Simulation speed">
+          <button class="speed-btn active" data-speed="1" type="button">1x</button>
+          <button class="speed-btn" data-speed="4" type="button">4x</button>
+          <button class="speed-btn" data-speed="16" type="button">16x</button>
+        </div>
+
+        <div class="wind-gauge" id="windGauge" title="Global wind vector driving clouds, canopies, leaves & flags">
+          <span class="wind-arrow" id="windArrow">→</span>
+          <span id="weatherLabel">Clear</span>
+          <span id="windSpeedLabel" style="font-weight:700;">12 km/h</span>
+        </div>
+
+        <button class="btn btn-hero" id="followHeroBtn" type="button">Follow Red Car</button>
+        <button class="btn" id="switchDatasetBtn" type="button" title="Switch hardcoded dataset to verify seeded town regeneration">
+          Switch Dataset
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Interactive Street Canvas + Side Panels -->
+    <main class="stage-area">
+      <canvas id="streetCanvas"></canvas>
+
+      <aside class="side-panel left">
+        <div class="panel-head">
+          <h2>Grid Sites</h2>
+          <span id="siteCountBadge" style="font-size:11.5px; color:var(--ink-secondary); font-weight:600;">0 sites</span>
+        </div>
+        <div class="panel-body" id="nodeList"></div>
+      </aside>
+
+      <aside class="side-panel right" id="detailPanel">
+        <div class="panel-head">
+          <h2 id="detailTitle">Site Details</h2>
+          <span class="policy-badge" id="detailPolicy">--</span>
+        </div>
+        <div class="panel-body" id="detailBody"></div>
+      </aside>
+
+      <div class="hint-overlay">
+        Drag or ← → keys to pan street · Mouse wheel to zoom · Click any building or charger to inspect
+      </div>
+    </main>
+
+    <!-- Bottom HUD Strip -->
+    <footer class="hud-bottom">
+      <div class="status-chips" id="chargerChips">
+        <span class="chip"><span class="chip-dot" style="background:var(--success)"></span>Free: <strong id="cntFree">0</strong></span>
+        <span class="chip"><span class="chip-dot" style="background:var(--warning)"></span>Queued: <strong id="cntQueued">0</strong></span>
+        <span class="chip"><span class="chip-dot" style="background:var(--info)"></span>Charging: <strong id="cntCharging">0</strong></span>
+        <span class="chip"><span class="chip-dot" style="background:var(--error)"></span>Fault: <strong id="cntFault">0</strong></span>
+      </div>
+
+      <div class="grid-meter">
+        <span style="font-size:12px; font-weight:600; white-space:nowrap;">Grid Load</span>
+        <div class="bar-track" style="width:120px;">
+          <div class="bar-fill" id="gridLoadFill" style="width:0%;"></div>
+        </div>
+        <span id="gridLoadText" style="font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap;">0 / 0 kWh</span>
+      </div>
+
+      <div class="ticker-box" id="eventTicker">
+        Negotiation: Coordinator cleared 18:00 EV slots · Ledger Block #4 verified
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+       * 1. HARDCODED SAMPLE DATASETS (Two distinct datasets to verify seeded town regeneration)
+       * ========================================================================= */
+      function buildSampleDataset(variant) {
+        if (variant === 'autumn') {
+          const nodes = [
+            { id: 'eco_apt_west', node_type: 'apartment', policy: 'green_first', chargers: 3, batteryCap: 150, batteryPct: 0.64, baseKwh: 36, shiftMsg: null },
+            { id: 'tech_office_hub', node_type: 'office', policy: 'cost_first', chargers: 4, batteryCap: 240, batteryPct: 0.58, shiftMsg: 'Shifting to 9 PM, off-peak' },
+            { id: 'harbor_mall', node_type: 'mall', policy: 'green_first', chargers: 4, batteryCap: 320, batteryPct: 0.72, shiftMsg: null },
+            { id: 'metro_ev_plaza', node_type: 'charging_station', policy: 'battery_preserving', chargers: 5, batteryCap: 480, batteryPct: 0.49, shiftMsg: 'Balancing battery reserve' },
+            { id: 'maple_residences', node_type: 'apartment', policy: 'cost_first', chargers: 3, batteryCap: 130, batteryPct: 0.61, shiftMsg: 'Shifting to 9 PM, off-peak' },
+          ];
+          const frames = [];
+          for (let h = 0; h < 24; h++) {
+            const ts = '2026-10-18T' + String(h).padStart(2, '0') + ':00:00';
+            const loads = {};
+            nodes.forEach((n, idx) => {
+              const peakFactor =
+                n.node_type === 'office' ? (h >= 9 && h <= 17 ? 1.55 : 0.45) :
+                n.node_type === 'mall' ? (h >= 11 && h <= 20 ? 1.5 : 0.4) :
+                n.node_type === 'charging_station' ? (h >= 16 && h <= 21 ? 1.75 : 0.6) :
+                (h >= 18 && h <= 22 || h <= 7 ? 1.45 : 0.55);
+              loads[n.id] = Number((n.baseKwh * peakFactor + (idx * 3.1) % 7).toFixed(1));
+            });
+            frames.push({ timestamp: ts, loads });
+          }
+          return {
+            name: 'Autumn Harbor District (Oct · 5 Sites)',
+            gridCapacityKwh: 320,
+            weatherOverride: 'light_rain',
+            nodes,
+            frames,
+            initialHourIndex: 16,
+            tickerMessages: [
+              'Policy Agent (tech_office_hub): Shifting non-urgent fleet charging to 9 PM off-peak.',
+              'FL Round #4: Global MAE converged to 6.84 kWh · SHA-256 hash committed to Block #5.',
+              'Smart Grid: Autumn wind gusts at 21 km/h · Renewable surplus prioritized.',
+            ],
+          };
+        }
+
+        // Default summer/spring smart city dataset (7 nodes)
+        const nodes = [
+          { id: 'apt_north_01', node_type: 'apartment', policy: 'cost_first', chargers: 3, batteryCap: 140, batteryPct: 0.56, shiftMsg: 'Shifting to 9 PM, off-peak' },
+          { id: 'office_hq_01', node_type: 'office', policy: 'green_first', chargers: 4, batteryCap: 220, batteryPct: 0.74, shiftMsg: null },
+          { id: 'mall_central_01', node_type: 'mall', policy: 'green_first', chargers: 4, batteryCap: 340, batteryPct: 0.68, shiftMsg: null },
+          { id: 'ev_hub_downtown', node_type: 'charging_station', policy: 'battery_preserving', chargers: 5, batteryCap: 500, batteryPct: 0.62, shiftMsg: 'Capping peak draw at 55%' },
+          { id: 'apt_south_02', node_type: 'apartment', policy: 'cost_first', chargers: 3, batteryCap: 120, batteryPct: 0.51, shiftMsg: 'Shifting to 9 PM, off-peak' },
+          { id: 'office_tech_02', node_type: 'office', policy: 'green_first', chargers: 3, batteryCap: 260, batteryPct: 0.79, shiftMsg: null },
+          { id: 'ev_hub_highway', node_type: 'charging_station', policy: 'cost_first', chargers: 4, batteryCap: 460, batteryPct: 0.48, shiftMsg: null },
+        ];
+        const frames = [];
+        for (let h = 0; h < 24; h++) {
+          const ts = '2026-07-14T' + String(h).padStart(2, '0') + ':00:00';
+          const loads = {};
+          nodes.forEach((n, idx) => {
+            const base =
+              n.node_type === 'mall' ? 110 :
+              n.node_type === 'charging_station' ? 92 :
+              n.node_type === 'office' ? 76 : 44;
+            const curve =
+              n.node_type === 'office' ? (h >= 8 && h <= 17 ? 1.38 : 0.35) :
+              n.node_type === 'mall' ? (h >= 11 && h <= 21 ? 1.35 : 0.32) :
+              n.node_type === 'charging_station' ? (h >= 17 && h <= 22 ? 1.52 : 0.62) :
+              (h >= 18 && h <= 23 || h <= 7 ? 1.32 : 0.58);
+            loads[n.id] = Number((base * curve + ((idx * 5.7 + h * 1.9) % 11)).toFixed(1));
+          });
+          frames.push({ timestamp: ts, loads });
+        }
+        return {
+          name: 'Solar Valley Street (Jul · 7 Sites)',
+          gridCapacityKwh: 640,
+          weatherOverride: null,
+          nodes,
+          frames,
+          initialHourIndex: 14,
+          tickerMessages: [
+            'Negotiation #12: Coordinator resolved 2 peak-hour conflicts under 640 kWh limit.',
+            'FL Round #6: FedAvg MAE 7.12 kWh (beats Local-Only 8.04 kWh) · Block #9 verified.',
+            'Renewable Dispatch: Rooftop solar feeding mall_central_01 & office_hq_01 EV bays.',
+          ],
+        };
+      }
+
+      /* =========================================================================
+       * 2. SEEDED PRNG & HARMONIOUS PALETTES
+       * ========================================================================= */
+      function hashDataset(dataset) {
+        const str = JSON.stringify(dataset.nodes.map((n) => n.id + ':' + n.node_type + ':' + n.policy)) + '|' + dataset.frames[0].timestamp;
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function pick(rng, arr) {
+        return arr[Math.floor(rng() * arr.length)];
+      }
+
+      const TOWN_PALETTES = [
+        {
+          walls: ['#F4E8D8', '#E7EEF5', '#F7DFD4', '#E5EFE8', '#EFE6F5'],
+          roofs: ['#C86B51', '#4C6B82', '#3F7D73', '#B87A4B', '#6A5B82'],
+          awnings: ['#0F766E', '#E5483A', '#D97706', '#3B82F6'],
+        },
+        {
+          walls: ['#F3E5D0', '#DCEBF2', '#F2D9C9', '#E2EBDD', '#EAE2DC'],
+          roofs: ['#3E6D75', '#B95D48', '#4F6085', '#A97843', '#52796F'],
+          awnings: ['#0B5C56', '#D95D39', '#2563EB', '#CA8A04'],
+        },
+      ];
+
+      const SKIN_TONES = ['#F7D5BA', '#E8B896', '#D3966C', '#A96D47', '#73462C'];
+      const HAIR_COLORS = ['#2A211C', '#5C3A21', '#9B6532', '#D4A55D', '#4A4E58', '#8C3B2B'];
+      const DRESS_COLORS = ['#0F766E', '#E5483A', '#F5B83D', '#3B82F6', '#7C3AED', '#EC4899', '#4C9F70', '#EA580C', '#14B8A6'];
+      const TROUSER_COLORS = ['#2F3A48', '#475569', '#57534E', '#1E3A5F', '#4A3B32', '#64748B'];
+      const CAR_PAINTS = ['#2B8A80', '#3B82F6', '#F5B83D', '#7C9A6D', '#F3EFE8', '#6B7280', '#EA7C49', '#64748B'];
+
+      /* =========================================================================
+       * 3. COLOR & TIME INTERPOLATION UTILITIES
+       * ========================================================================= */
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const n = parseInt(clean, 16);
+        return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+      }
+
+      function lerpColor(c1, c2, t) {
+        const a = hexToRgb(c1);
+        const b = hexToRgb(c2);
+        const k = Math.max(0, Math.min(1, t));
+        const r = Math.round(a.r + (b.r - a.r) * k);
+        const g = Math.round(a.g + (b.g - a.g) * k);
+        const bl = Math.round(a.b + (b.b - a.b) * k);
+        return `rgb(${r},${g},${bl})`;
+      }
+
+      function getSkyProfile(hourFloat) {
+        // Dawn #F8C9A0 -> #8EC9E8, Day #8EC9E8 -> #D9F0FA, Dusk #F29E6B -> #5B6CA8, Night #141B34 -> #2B3A67
+        if (hourFloat >= 5 && hourFloat < 8) {
+          const t = (hourFloat - 5) / 3;
+          return {
+            top: lerpColor('#5B6CA8', '#8EC9E8', t),
+            bottom: lerpColor('#F8C9A0', '#D9F0FA', t * 0.7),
+            nightAlpha: Math.max(0, 0.45 * (1 - t)),
+            phase: 'Dawn',
+          };
+        }
+        if (hourFloat >= 8 && hourFloat < 17) {
+          return { top: '#8EC9E8', bottom: '#D9F0FA', nightAlpha: 0, phase: 'Daylight' };
+        }
+        if (hourFloat >= 17 && hourFloat < 20) {
+          const t = (hourFloat - 17) / 3;
+          return {
+            top: lerpColor('#5B6CA8', '#141B34', t),
+            bottom: lerpColor('#F29E6B', '#2B3A67', t),
+            nightAlpha: t * 0.85,
+            phase: 'Dusk',
+          };
+        }
+        return { top: '#141B34', bottom: '#2B3A67', nightAlpha: 1, phase: 'Night' };
+      }
+
+      function getSeasonAndWeather(timestamp, dataset) {
+        const d = new Date(timestamp);
+        const month = d.getMonth() + 1;
+        let season = 'Summer';
+        let leafPalette = ['#4C9F70', '#63B584', '#3B825B', '#80C999'];
+        let weather = 'clear';
+        let windBase = 11;
+
+        if (month >= 3 && month <= 5) {
+          season = 'Spring';
+          leafPalette = ['#5CB874', '#7DD38D', '#F2A3B3', '#4CA368'];
+          weather = 'clear';
+          windBase = 10;
+        } else if (month >= 9 && month <= 11) {
+          season = 'Autumn';
+          leafPalette = ['#F5B83D', '#E87A3D', '#D97706', '#C95D3A'];
+          weather = 'cloudy';
+          windBase = 19;
+        } else if (month === 12 || month <= 2) {
+          season = 'Winter';
+          leafPalette = ['#A89882', '#C4B5A0', '#7D8A7B'];
+          weather = 'cloudy';
+          windBase = 16;
+        }
+
+        if (dataset.weatherOverride) {
+          weather = dataset.weatherOverride;
+        }
+        return { season, leafPalette, weather, windBase };
+      }
+
+      /* =========================================================================
+       * 4. WORLD GEOMETRY & OFFSCREEN STATIC CACHING
+       * ========================================================================= */
+      const WORLD = {
+        skyBottomY: 365,
+        sidewalkTopY: 365,
+        sidewalkBottomY: 452,
+        roadTopY: 452,
+        lane1Y: 492,
+        roadMidY: 530,
+        lane2Y: 568,
+        roadBottomY: 608,
+        foregroundTopY: 608,
+        groundHeight: 680,
+      };
+
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
+
+      function createSkylineLayer(streetWidth, rng) {
+        const off = document.createElement('canvas');
+        const w = Math.max(1600, Math.ceil(streetWidth * 0.55));
+        const h = 230;
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext('2d');
+
+        let x = -20;
+        while (x < w + 60) {
+          const bw = 44 + rng() * 68;
+          const bh = 62 + rng() * 145;
+          const by = h - bh;
+          const grad = ctx.createLinearGradient(0, by, 0, h);
+          grad.addColorStop(0, 'rgba(122, 149, 178, 0.42)');
+          grad.addColorStop(1, 'rgba(155, 177, 198, 0.24)');
+          ctx.fillStyle = grad;
+          drawRoundedRect(ctx, x, by, bw, bh + 12, 8);
+          ctx.fill();
+
+          if (rng() > 0.55) {
+            ctx.beginPath();
+            ctx.moveTo(x + bw * 0.25, by);
+            ctx.lineTo(x + bw * 0.5, by - 16);
+            ctx.lineTo(x + bw * 0.75, by);
+            ctx.closePath();
+            ctx.fill();
+          }
+          x += bw - 8 + rng() * 14;
+        }
+        return off;
+      }
+
+      function createRoadTile(streetWidth, crossings, speedBumps) {
+        const off = document.createElement('canvas');
+        off.width = streetWidth;
+        off.height = WORLD.groundHeight;
+        const ctx = off.getContext('2d');
+
+        // Soft lawn base behind sidewalk
+        ctx.fillStyle = '#D7E3CA';
+        ctx.fillRect(0, WORLD.sidewalkTopY - 26, streetWidth, 26);
+
+        // Sidewalk surface
+        const swGrad = ctx.createLinearGradient(0, WORLD.sidewalkTopY, 0, WORLD.sidewalkBottomY);
+        swGrad.addColorStop(0, '#EFE9DD');
+        swGrad.addColorStop(1, '#E2DACB');
+        ctx.fillStyle = swGrad;
+        ctx.fillRect(0, WORLD.sidewalkTopY, streetWidth, WORLD.sidewalkBottomY - WORLD.sidewalkTopY);
+
+        // Paving joint lines
+        ctx.strokeStyle = 'rgba(148, 137, 118, 0.35)';
+        ctx.lineWidth = 1.2;
+        for (let px = 0; px < streetWidth; px += 46) {
+          ctx.beginPath();
+          ctx.moveTo(px, WORLD.sidewalkTopY);
+          ctx.lineTo(px - 10, WORLD.sidewalkBottomY - 10);
+          ctx.stroke();
+        }
+
+        // 2.5D Beveled Kerb
+        ctx.fillStyle = '#D3C9B8';
+        ctx.fillRect(0, WORLD.sidewalkBottomY - 12, streetWidth, 12);
+        ctx.strokeStyle = '#6E685D';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, WORLD.sidewalkBottomY - 12);
+        ctx.lineTo(streetWidth, WORLD.sidewalkBottomY - 12);
+        ctx.moveTo(0, WORLD.sidewalkBottomY);
+        ctx.lineTo(streetWidth, WORLD.sidewalkBottomY);
+        ctx.stroke();
+
+        // Asphalt 2-lane road
+        const rdGrad = ctx.createLinearGradient(0, WORLD.roadTopY, 0, WORLD.roadBottomY);
+        rdGrad.addColorStop(0, '#495260');
+        rdGrad.addColorStop(0.5, '#3E4652');
+        rdGrad.addColorStop(1, '#363D48');
+        ctx.fillStyle = rdGrad;
+        ctx.fillRect(0, WORLD.roadTopY, streetWidth, WORLD.roadBottomY - WORLD.roadTopY);
+
+        // Kerb drop shadow onto asphalt
+        ctx.fillStyle = 'rgba(20, 27, 52, 0.18)';
+        ctx.fillRect(0, WORLD.roadTopY, streetWidth, 8);
+
+        // Dashed center divider
+        ctx.strokeStyle = '#F7F3E9';
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([24, 18]);
+        ctx.beginPath();
+        ctx.moveTo(0, WORLD.roadMidY);
+        ctx.lineTo(streetWidth, WORLD.roadMidY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Bike lane subtle edge line near bottom kerb
+        ctx.strokeStyle = 'rgba(246, 243, 238, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, WORLD.roadBottomY - 20);
+        ctx.lineTo(streetWidth, WORLD.roadBottomY - 20);
+        ctx.stroke();
+
+        // Zebra Crossings
+        crossings.forEach((cx) => {
+          ctx.fillStyle = '#F8F6F0';
+          for (let sy = WORLD.roadTopY + 12; sy < WORLD.roadBottomY - 16; sy += 22) {
+            drawRoundedRect(ctx, cx - 28, sy, 56, 13, 3);
+            ctx.fill();
+          }
+        });
+
+        // Speed bumps (rounded yellow-black humps)
+        speedBumps.forEach((bx) => {
+          for (let i = 0; i < 4; i++) {
+            const sy = WORLD.roadTopY + 14 + i * 36;
+            ctx.fillStyle = i % 2 === 0 ? '#F5B83D' : '#29303B';
+            drawRoundedRect(ctx, bx - 7, sy, 14, 28, 6);
+            ctx.fill();
+            ctx.strokeStyle = '#1F2933';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+        });
+
+        // Foreground grass verge
+        const fgGrad = ctx.createLinearGradient(0, WORLD.foregroundTopY, 0, WORLD.groundHeight);
+        fgGrad.addColorStop(0, '#7FB36F');
+        fgGrad.addColorStop(1, '#5E9251');
+        ctx.fillStyle = fgGrad;
+        ctx.fillRect(0, WORLD.foregroundTopY, streetWidth, WORLD.groundHeight - WORLD.foregroundTopY);
+
+        ctx.strokeStyle = '#385C30';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, WORLD.foregroundTopY);
+        ctx.lineTo(streetWidth, WORLD.foregroundTopY);
+        ctx.stroke();
+
+        return off;
+      }
+
+      /* =========================================================================
+       * 5. SPRITE DRAWING FUNCTIONS (Pure Bezier, Gradients, Rounded Outlines)
+       * ========================================================================= */
+      function drawSkyAndBackdrop(ctx, w, h, camX, skyProfile, stars, clouds, nightAlpha, weather) {
+        const grad = ctx.createLinearGradient(0, 0, 0, WORLD.skyBottomY + 40);
+        grad.addColorStop(0, skyProfile.top);
+        grad.addColorStop(1, skyProfile.bottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, WORLD.skyBottomY + 50);
+
+        // Stars at dusk/night
+        if (nightAlpha > 0.08) {
+          ctx.save();
+          stars.forEach((st) => {
+            const sx = ((st.x - camX * 0.05) % w + w) % w;
+            const twinkle = 0.55 + 0.45 * Math.sin(performance.now() * 0.003 + st.phase);
+            ctx.fillStyle = `rgba(255, 250, 224, ${(nightAlpha * twinkle).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(sx, st.y, st.r, 0, Math.PI * 2);
+            ctx.fill();
+          });
+          ctx.restore();
+        }
+
+        // Sun or Crescent Moon
+        const celestialX = w * 0.78 - (camX * 0.03) % 140;
+        const celestialY = nightAlpha > 0.55 ? 88 : 92;
+        if (nightAlpha > 0.55) {
+          ctx.save();
+          ctx.fillStyle = '#FFF7D6';
+          ctx.shadowColor = 'rgba(255, 247, 214, 0.5)';
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.arc(celestialX, celestialY, 24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = skyProfile.top;
+          ctx.beginPath();
+          ctx.arc(celestialX + 9, celestialY - 5, 20, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.save();
+          const sunGrad = ctx.createRadialGradient(celestialX, celestialY, 6, celestialX, celestialY, 44);
+          sunGrad.addColorStop(0, '#FFF5C0');
+          sunGrad.addColorStop(0.55, '#F5B83D');
+          sunGrad.addColorStop(1, 'rgba(245, 184, 61, 0)');
+          ctx.fillStyle = sunGrad;
+          ctx.beginPath();
+          ctx.arc(celestialX, celestialY, 44, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFE484';
+          ctx.beginPath();
+          ctx.arc(celestialX, celestialY, 22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Drifting clouds
+        clouds.forEach((cl) => {
+          const cx = ((cl.x - camX * 0.14) % (w + 320) + (w + 320)) % (w + 320) - 160;
+          const cy = cl.y;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(cl.scale, cl.scale);
+          ctx.fillStyle =
+            nightAlpha > 0.55 ? 'rgba(130, 148, 190, 0.32)' :
+            weather === 'light_rain' ? 'rgba(220, 229, 238, 0.88)' : 'rgba(255, 255, 255, 0.9)';
+          ctx.beginPath();
+          ctx.moveTo(-42, 12);
+          ctx.bezierCurveTo(-56, 12, -56, -10, -34, -10);
+          ctx.bezierCurveTo(-28, -28, -2, -30, 8, -14);
+          ctx.bezierCurveTo(22, -26, 46, -16, 44, 2);
+          ctx.bezierCurveTo(56, 4, 52, 14, 38, 14);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      function drawBuilding(ctx, b, liveKwh, nightAlpha, windOffset, isSelected, simHour) {
+        const x = b.x;
+        const y = b.baseY;
+        const w = b.width;
+        const h = b.height;
+        const topY = y - h;
+
+        ctx.save();
+
+        // Ground shadow under building
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.14)';
+        drawRoundedRect(ctx, x + 8, y - 6, w, 14, 6);
+        ctx.fill();
+
+        // Selection soft highlight outline
+        if (isSelected) {
+          ctx.strokeStyle = '#0F766E';
+          ctx.lineWidth = 4;
+          drawRoundedRect(ctx, x - 5, topY - 5, w + 10, h + 10, 14);
+          ctx.stroke();
+        }
+
+        // Main facade
+        const wallGrad = ctx.createLinearGradient(x, topY, x + w, y);
+        wallGrad.addColorStop(0, b.wallColor);
+        wallGrad.addColorStop(1, b.wallShade);
+        ctx.fillStyle = wallGrad;
+        ctx.strokeStyle = '#25313D';
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, x, topY, w, h, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        // 2.5D side bevel strip
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.08)';
+        ctx.fillRect(x + w - 14, topY + 6, 12, h - 10);
+
+        // Light intensity factor driven by live kWh and nightfall
+        const kwhRatio = Math.min(1, liveKwh / Math.max(40, b.peakKwh));
+        const litRatio = Math.min(1, 0.25 + kwhRatio * 0.55 + nightAlpha * 0.35);
+
+        if (b.nodeType === 'apartment') {
+          // Pitched rounded roof
+          ctx.fillStyle = b.roofColor;
+          ctx.beginPath();
+          ctx.moveTo(x - 6, topY + 4);
+          ctx.lineTo(x + w / 2, topY - 26);
+          ctx.lineTo(x + w + 6, topY + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Windows + balconies + swaying washing lines
+          const rows = 4;
+          const cols = 3;
+          const padX = 18;
+          const gapX = (w - padX * 2 - cols * 28) / Math.max(1, cols - 1);
+          let winIdx = 0;
+          for (let r = 0; r < rows; r++) {
+            const wy = topY + 22 + r * 44;
+            for (let c = 0; c < cols; c++) {
+              const wx = x + padX + c * (28 + gapX);
+              const isLit = ((winIdx * 37 + Math.floor(liveKwh)) % 10) / 10 < litRatio;
+              ctx.fillStyle = isLit ? '#FFE598' : '#7BA4C2';
+              drawRoundedRect(ctx, wx, wy, 28, 26, 4);
+              ctx.fill();
+              ctx.strokeStyle = '#25313D';
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+
+              // Balcony rail
+              if (r >= 1) {
+                ctx.fillStyle = '#F7F3EA';
+                drawRoundedRect(ctx, wx - 4, wy + 22, 36, 9, 3);
+                ctx.fill();
+                ctx.stroke();
+              }
+              winIdx++;
+            }
+            // Washing line on floor 2
+            if (r === 2) {
+              ctx.strokeStyle = '#4B5563';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(x + 14, wy + 18);
+              ctx.quadraticCurveTo(x + w / 2, wy + 25, x + w - 14, wy + 18);
+              ctx.stroke();
+              ['#E5483A', '#F5B83D', '#3B82F6'].forEach((col, li) => {
+                const lx = x + 34 + li * 34;
+                ctx.save();
+                ctx.translate(lx, wy + 21);
+                ctx.rotate(windOffset * 0.16 + li * 0.1);
+                ctx.fillStyle = col;
+                drawRoundedRect(ctx, -6, 0, 12, 13, 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              });
+            }
+          }
+          // Warm front door
+          ctx.fillStyle = '#8B5A3C';
+          drawRoundedRect(ctx, x + w / 2 - 14, y - 34, 28, 34, 6);
+          ctx.fill();
+          ctx.stroke();
+        } else if (b.nodeType === 'office') {
+          // Modern stepped parapet + rooftop solar panel array
+          ctx.fillStyle = b.roofColor;
+          drawRoundedRect(ctx, x + 12, topY - 14, w - 24, 16, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Rooftop solar panels angled toward sun
+          for (let sp = 0; sp < 3; sp++) {
+            const sx = x + 20 + sp * 42;
+            ctx.fillStyle = '#1D4ED8';
+            ctx.beginPath();
+            ctx.moveTo(sx, topY - 14);
+            ctx.lineTo(sx + 28, topY - 24);
+            ctx.lineTo(sx + 34, topY - 14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Glass facade curtain grid
+          const glassPad = 14;
+          const glassW = w - glassPad * 2;
+          const glassH = h - 54;
+          const glassGrad = ctx.createLinearGradient(x, topY + 18, x + w, topY + 18 + glassH);
+          glassGrad.addColorStop(0, kwhRatio > 0.65 || nightAlpha > 0.4 ? '#FDE68A' : '#9ED5EE');
+          glassGrad.addColorStop(1, kwhRatio > 0.65 || nightAlpha > 0.4 ? '#F5B83D' : '#63A8CC');
+          ctx.fillStyle = glassGrad;
+          drawRoundedRect(ctx, x + glassPad, topY + 18, glassW, glassH, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          // Glass mullions & diagonal reflection
+          ctx.strokeStyle = 'rgba(37, 49, 61, 0.42)';
+          ctx.lineWidth = 1.2;
+          for (let gy = topY + 46; gy < topY + 18 + glassH; gy += 28) {
+            ctx.beginPath();
+            ctx.moveTo(x + glassPad, gy);
+            ctx.lineTo(x + glassPad + glassW, gy);
+            ctx.stroke();
+          }
+          for (let gx = x + glassPad + 28; gx < x + glassPad + glassW; gx += 28) {
+            ctx.beginPath();
+            ctx.moveTo(gx, topY + 18);
+            ctx.lineTo(gx, topY + 18 + glassH);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+          ctx.beginPath();
+          ctx.moveTo(x + glassPad + 8, topY + 20);
+          ctx.lineTo(x + glassPad + 36, topY + 20);
+          ctx.lineTo(x + glassPad + 10, topY + 18 + glassH - 4);
+          ctx.lineTo(x + glassPad + 2, topY + 18 + glassH - 4);
+          ctx.closePath();
+          ctx.fill();
+
+          // Revolving glass lobby door
+          ctx.fillStyle = '#E0F2FE';
+          drawRoundedRect(ctx, x + w / 2 - 20, y - 30, 40, 30, 4);
+          ctx.fill();
+          ctx.stroke();
+        } else if (b.nodeType === 'mall') {
+          // Wide decorative parapet + abstract geometric signage (no text)
+          ctx.fillStyle = b.roofColor;
+          drawRoundedRect(ctx, x - 4, topY - 12, w + 8, 18, 6);
+          ctx.fill();
+          ctx.stroke();
+
+          // Abstract roof emblem shapes
+          ctx.fillStyle = '#F5B83D';
+          ctx.beginPath();
+          ctx.arc(x + w * 0.35, topY - 22, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#0F766E';
+          drawRoundedRect(ctx, x + w * 0.46, topY - 30, 44, 16, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          // Upper storefront windows
+          for (let mc = 0; mc < 4; mc++) {
+            const wx = x + 18 + mc * 44;
+            ctx.fillStyle = litRatio > 0.45 ? '#FCE79C' : '#98CBE4';
+            drawRoundedRect(ctx, wx, topY + 20, 32, 34, 5);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Striped awning
+          const awY = topY + 66;
+          const stripeCount = 8;
+          const sw = (w - 16) / stripeCount;
+          for (let s = 0; s < stripeCount; s++) {
+            ctx.fillStyle = s % 2 === 0 ? b.awningColor : '#FFFFFF';
+            ctx.beginPath();
+            ctx.moveTo(x + 8 + s * sw, awY);
+            ctx.lineTo(x + 8 + (s + 1) * sw, awY);
+            ctx.lineTo(x + 4 + (s + 1) * sw, awY + 20);
+            ctx.lineTo(x + 4 + s * sw, awY + 20);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Big glass mall entrance
+          ctx.fillStyle = litRatio > 0.4 ? '#FFF1B8' : '#BDE0F2';
+          drawRoundedRect(ctx, x + w / 2 - 42, y - 46, 84, 46, 8);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // charging_station: wide cantilevered canopy + rooftop solar + charger bays
+          ctx.fillStyle = '#334155';
+          drawRoundedRect(ctx, x + 26, topY + 24, 14, h - 24, 4);
+          ctx.fill();
+          ctx.stroke();
+          drawRoundedRect(ctx, x + w - 40, topY + 24, 14, h - 24, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          // Kiosk booth
+          ctx.fillStyle = b.wallColor;
+          drawRoundedRect(ctx, x + w / 2 - 26, y - 64, 52, 64, 8);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FFE598';
+          drawRoundedRect(ctx, x + w / 2 - 16, y - 50, 32, 22, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          // Sweeping canopy
+          ctx.fillStyle = b.roofColor;
+          drawRoundedRect(ctx, x - 10, topY + 6, w + 20, 24, 10);
+          ctx.fill();
+          ctx.stroke();
+
+          // Accent stripe along canopy edge
+          ctx.fillStyle = '#0F766E';
+          drawRoundedRect(ctx, x - 4, topY + 18, w + 8, 8, 4);
+          ctx.fill();
+
+          // Solar panels atop canopy
+          for (let sp = 0; sp < 4; sp++) {
+            const sx = x + 12 + sp * 44;
+            ctx.fillStyle = '#1E40AF';
+            ctx.beginPath();
+            ctx.moveTo(sx, topY + 6);
+            ctx.lineTo(sx + 30, topY - 8);
+            ctx.lineTo(sx + 36, topY + 6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // Rooftop Policy Badge (cost / green / battery)
+        const badgeLabel =
+          b.policy === 'green_first' ? 'GREEN' :
+          b.policy === 'battery_preserving' ? 'BATTERY' : 'COST';
+        const badgeColor =
+          b.policy === 'green_first' ? '#4C9F70' :
+          b.policy === 'battery_preserving' ? '#F59E0B' : '#3B82F6';
+        const bx = x + w - 66;
+        const by = topY - 34;
+        ctx.fillStyle = '#FFFFFF';
+        drawRoundedRect(ctx, bx, by, 62, 20, 10);
+        ctx.fill();
+        ctx.strokeStyle = badgeColor;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = badgeColor;
+        ctx.beginPath();
+        ctx.arc(bx + 10, by + 10, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1F2933';
+        ctx.font = '700 10px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(badgeLabel, bx + 18, by + 13.5);
+
+        // Hanging swaying wind banner on office/mall + flagpole pennant on charging_station/mall
+        if (b.nodeType === 'mall' || b.nodeType === 'office') {
+          ctx.save();
+          ctx.translate(x + 10, topY + 34);
+          ctx.rotate(windOffset * 0.14);
+          ctx.fillStyle = '#F5B83D';
+          ctx.strokeStyle = '#25313D';
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, -16, 0, 16, 26, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (b.nodeType === 'charging_station' || b.nodeType === 'mall') {
+          const fx = x + w + 8;
+          ctx.save();
+          ctx.strokeStyle = '#334155';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(fx, y);
+          ctx.lineTo(fx, y - 78);
+          ctx.stroke();
+          ctx.fillStyle = '#0F766E';
+          ctx.strokeStyle = '#1F2933';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(fx, y - 76);
+          ctx.quadraticCurveTo(fx + 14, y - 78 + windOffset * 7, fx + 28, y - 70 + windOffset * 10);
+          ctx.quadraticCurveTo(fx + 14, y - 64 + windOffset * 5, fx, y - 62);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Speech bubble when negotiation shifts or caps slot
+        if (b.shiftMsg && simHour >= 16 && simHour <= 21) {
+          const msg = b.shiftMsg;
+          ctx.font = '600 11px Inter, sans-serif';
+          const tw = ctx.measureText(msg).width + 20;
+          const sx = x + w / 2 - tw / 2;
+          const sy = topY - 68;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = '#1F2933';
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, sx, sy, tw, 26, 12);
+          ctx.fill();
+          ctx.stroke();
+          // Pointer triangle
+          ctx.beginPath();
+          ctx.moveTo(x + w / 2 - 5, sy + 25);
+          ctx.lineTo(x + w / 2, sy + 33);
+          ctx.lineTo(x + w / 2 + 5, sy + 25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#1F2933';
+          ctx.textAlign = 'center';
+          ctx.fillText(msg, x + w / 2, sy + 16.5);
+        }
+
+        ctx.restore();
+      }
+
+      function drawTree(ctx, tree, windTime, windStrength, leafPalette, season) {
+        const sway = Math.sin(windTime * 2.1 + tree.phase) * (0.045 + windStrength * 0.004);
+        ctx.save();
+        ctx.translate(tree.x, tree.y);
+
+        // Shadow on sidewalk
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(6, 2, 22 * tree.scale, 7 * tree.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.scale(tree.scale, tree.scale);
+        ctx.rotate(sway * 0.45);
+        ctx.strokeStyle = '#25313D';
+        ctx.lineWidth = 1.8;
+
+        if (tree.species === 'round') {
+          ctx.fillStyle = '#7D5438';
+          drawRoundedRect(ctx, -6, -46, 12, 46, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.rotate(sway * 0.65);
+          [
+            { cx: -16, cy: -56, r: 22, col: leafPalette[0] },
+            { cx: 16, cy: -54, r: 21, col: leafPalette[1 % leafPalette.length] },
+            { cx: 0, cy: -74, r: 26, col: leafPalette[2 % leafPalette.length] },
+          ].forEach((lobe) => {
+            ctx.fillStyle = lobe.col;
+            ctx.beginPath();
+            ctx.arc(lobe.cx, lobe.cy, lobe.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+        } else if (tree.species === 'pine') {
+          ctx.fillStyle = '#6E4730';
+          drawRoundedRect(ctx, -5, -32, 10, 32, 3);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.rotate(sway * 0.55);
+          const tiers = [
+            { y: -24, w: 34, h: 36, col: season === 'Autumn' ? '#4C7A57' : leafPalette[0] },
+            { y: -48, w: 28, h: 34, col: season === 'Autumn' ? '#5B8C65' : leafPalette[1 % leafPalette.length] },
+            { y: -72, w: 20, h: 30, col: season === 'Autumn' ? '#6B9E75' : leafPalette[0] },
+          ];
+          tiers.forEach((tier) => {
+            ctx.fillStyle = tier.col;
+            ctx.beginPath();
+            ctx.moveTo(0, tier.y - tier.h);
+            ctx.quadraticCurveTo(tier.w, tier.y - 4, tier.w, tier.y);
+            ctx.lineTo(-tier.w, tier.y);
+            ctx.quadraticCurveTo(-tier.w, tier.y - 4, 0, tier.y - tier.h);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          });
+        } else if (tree.species === 'palm') {
+          // Curved bezier palm trunk
+          ctx.fillStyle = '#9C734B';
+          ctx.beginPath();
+          ctx.moveTo(-6, 0);
+          ctx.quadraticCurveTo(-2, -45, 6, -86);
+          ctx.lineTo(13, -86);
+          ctx.quadraticCurveTo(7, -45, 5, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.translate(9, -86);
+          ctx.rotate(sway * 0.9);
+          for (let f = 0; f < 5; f++) {
+            const ang = -Math.PI + (f / 4) * Math.PI + sway * 0.4;
+            ctx.save();
+            ctx.rotate(ang);
+            ctx.fillStyle = leafPalette[f % leafPalette.length];
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.bezierCurveTo(14, -14, 34, -10, 42, 4);
+            ctx.bezierCurveTo(26, 2, 12, 4, 0, 0);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else {
+          // Flowering tree
+          ctx.fillStyle = '#73503C';
+          drawRoundedRect(ctx, -5, -42, 10, 42, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.rotate(sway * 0.6);
+          ctx.fillStyle = leafPalette[0];
+          ctx.beginPath();
+          ctx.arc(0, -64, 29, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Blossoms
+          const blossomCol = season === 'Autumn' ? '#F5B83D' : '#F48FB1';
+          [
+            [-14, -70],
+            [12, -74],
+            [0, -52],
+            [-16, -54],
+            [16, -56],
+          ].forEach(([bx, by]) => {
+            ctx.fillStyle = blossomCol;
+            ctx.beginPath();
+            ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+        }
+        ctx.restore();
+      }
+
+      function drawStreetLamp(ctx, x, y, nightAlpha) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        // Base shadow
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(4, 2, 10, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Curved pole
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -108);
+        ctx.quadraticCurveTo(0, -124, 18, -122);
+        ctx.stroke();
+
+        // Lantern head
+        ctx.fillStyle = '#1F2933';
+        drawRoundedRect(ctx, 12, -126, 16, 7, 3);
+        ctx.fill();
+
+        // Warm bulb & light cone at dusk/night
+        ctx.fillStyle = nightAlpha > 0.25 ? '#FDE68A' : '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(20, -118, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (nightAlpha > 0.25) {
+          const coneGrad = ctx.createLinearGradient(20, -118, 20, 12);
+          coneGrad.addColorStop(0, `rgba(253, 230, 138, ${(0.38 * nightAlpha).toFixed(2)})`);
+          coneGrad.addColorStop(1, 'rgba(253, 230, 138, 0)');
+          ctx.fillStyle = coneGrad;
+          ctx.beginPath();
+          ctx.moveTo(15, -117);
+          ctx.lineTo(66, 16);
+          ctx.lineTo(-26, 16);
+          ctx.lineTo(25, -117);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawDustbin(ctx, bin) {
+        ctx.save();
+        ctx.translate(bin.x, bin.y);
+
+        // Shadow
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(2, 2, 14, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Body
+        ctx.fillStyle = bin.isSmart ? '#0F766E' : '#64748B';
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.6;
+        drawRoundedRect(ctx, -11, -30, 22, 30, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Smart bin fill-level bar
+        if (bin.isSmart) {
+          ctx.fillStyle = '#E4DED3';
+          drawRoundedRect(ctx, -4, -24, 8, 18, 3);
+          ctx.fill();
+          const fillH = Math.max(2, 18 * bin.fillLevel);
+          ctx.fillStyle =
+            bin.fillLevel > 0.8 ? '#DC2626' :
+            bin.fillLevel > 0.55 ? '#F59E0B' : '#4C9F70';
+          drawRoundedRect(ctx, -4, -6 - fillH, 8, fillH, 2);
+          ctx.fill();
+        }
+
+        // Hinged Lid (flips open when pedestrian uses it)
+        ctx.save();
+        ctx.translate(-12, -30);
+        ctx.rotate(-bin.lidAngle);
+        ctx.fillStyle = bin.isSmart ? '#0B5C56' : '#475569';
+        drawRoundedRect(ctx, 0, -6, 24, 6, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+      }
+
+      function drawBench(ctx, x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 24, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.5;
+        // Legs
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-18, -10, 4, 10);
+        ctx.fillRect(14, -10, 4, 10);
+        // Wooden seat & backrest
+        ctx.fillStyle = '#B87A4B';
+        drawRoundedRect(ctx, -22, -16, 44, 7, 3);
+        ctx.fill();
+        ctx.stroke();
+        drawRoundedRect(ctx, -22, -28, 44, 9, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCharger(ctx, charger, isSelected, connectedCar) {
+        ctx.save();
+        const x = charger.x;
+        const y = charger.y;
+
+        // Shadow
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(x + 2, y + 2, 15, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isSelected) {
+          ctx.strokeStyle = '#0F766E';
+          ctx.lineWidth = 3;
+          drawRoundedRect(ctx, x - 16, y - 54, 32, 58, 10);
+          ctx.stroke();
+        }
+
+        // Charging bay painted pad on road below charger
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        drawRoundedRect(ctx, x - 34, WORLD.roadTopY + 8, 68, 38, 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Pillar body
+        ctx.fillStyle = '#F8FAFC';
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.8;
+        drawRoundedRect(ctx, x - 11, y - 48, 22, 48, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        // Screen
+        ctx.fillStyle = '#1F2933';
+        drawRoundedRect(ctx, x - 7, y - 40, 14, 12, 3);
+        ctx.fill();
+
+        // LED Ring Status Color: Free=green, Queued=amber, Charging=blue, Fault=red
+        const ledCol =
+          charger.status === 'free' ? '#4C9F70' :
+          charger.status === 'queued' ? '#F59E0B' :
+          charger.status === 'charging' ? '#3B82F6' : '#DC2626';
+
+        ctx.fillStyle = ledCol;
+        ctx.beginPath();
+        ctx.arc(x, y - 19, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Physical Bezier Cable (coiled when free, plugged into car port when charging)
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        if (connectedCar) {
+          const portX = connectedCar.x + 12;
+          const portY = connectedCar.y - 16;
+          ctx.moveTo(x + 9, y - 22);
+          ctx.bezierCurveTo(x + 28, y - 2, portX - 18, portY + 12, portX, portY);
+          ctx.stroke();
+          // Plug head
+          ctx.fillStyle = '#3B82F6';
+          ctx.beginPath();
+          ctx.arc(portX, portY, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.moveTo(x + 9, y - 24);
+          ctx.bezierCurveTo(x + 19, y - 18, x + 18, y - 6, x + 10, y - 10);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawFloatingStatusCard(ctx, car, charger) {
+        const cardW = 148;
+        const cardH = 86;
+        const cx = car.x;
+        const cy = car.y - 44;
+        const x = cx - cardW / 2;
+        const y = cy - cardH;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(31, 41, 51, 0.14)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 4;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = '#E4DED3';
+        ctx.lineWidth = 1.5;
+        drawRoundedRect(ctx, x, y, cardW, cardH, 12);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+
+        // Pointer notch
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, y + cardH - 1);
+        ctx.lineTo(cx, y + cardH + 7);
+        ctx.lineTo(cx + 6, y + cardH - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Header: Node name + Renewable leaf
+        ctx.fillStyle = '#1F2933';
+        ctx.font = '700 10.5px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(charger.nodeId.slice(0, 15), x + 10, y + 17);
+
+        if (charger.isRenewable) {
+          ctx.fillStyle = '#4C9F70';
+          ctx.beginPath();
+          ctx.ellipse(x + cardW - 14, y + 13, 5.5, 3.2, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // State Pill
+        const stateLabel =
+          car.chargeState === 'queued' ? 'Queued' :
+          car.chargeState === 'complete' ? 'Complete' : 'Charging';
+        const stateBg =
+          car.chargeState === 'queued' ? '#FEF3C7' :
+          car.chargeState === 'complete' ? '#DCFCE7' : '#DBEAFE';
+        const stateFg =
+          car.chargeState === 'queued' ? '#B45309' :
+          car.chargeState === 'complete' ? '#166534' : '#1D4ED8';
+
+        ctx.fillStyle = stateBg;
+        drawRoundedRect(ctx, x + 10, y + 23, 58, 16, 8);
+        ctx.fill();
+        ctx.fillStyle = stateFg;
+        ctx.font = '700 9.5px Inter, sans-serif';
+        ctx.fillText(stateLabel, x + 17, y + 34);
+
+        // Battery Percentage Bar
+        const pct = Math.round(car.batteryPct * 100);
+        ctx.fillStyle = '#1F2933';
+        ctx.font = '700 10.5px Inter, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(pct + '%', x + cardW - 10, y + 34);
+
+        ctx.fillStyle = '#E4DED3';
+        drawRoundedRect(ctx, x + 10, y + 44, cardW - 20, 7, 4);
+        ctx.fill();
+        ctx.fillStyle = car.chargeState === 'complete' ? '#4C9F70' : '#3B82F6';
+        drawRoundedRect(ctx, x + 10, y + 44, (cardW - 20) * car.batteryPct, 7, 4);
+        ctx.fill();
+
+        // Metrics: kW rate, mins left, cost so far
+        ctx.fillStyle = '#5F6B76';
+        ctx.font = '600 10px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        const kwText = charger.kwRate.toFixed(1) + ' kW';
+        const minsLeft = Math.max(0, Math.round((0.94 - car.batteryPct) * 48));
+        ctx.fillText(`${kwText} · ${minsLeft}m`, x + 10, y + 66);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0F766E';
+        ctx.fillText('$' + car.sessionCost.toFixed(2), x + cardW - 10, y + 66);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#5F6B76';
+        ctx.font = '500 9px Inter, sans-serif';
+        ctx.fillText(charger.isRenewable ? 'Green Tariff' : 'Grid Tariff', x + 10, y + 79);
+
+        ctx.restore();
+      }
+
+      function drawCar(ctx, car, nightAlpha, blinkOn) {
+        ctx.save();
+        const bounce = car.bumpOffset + Math.sin(car.wheelAngle * 0.5) * (car.speed > 2 ? 0.65 : 0);
+        ctx.translate(car.x, car.y + bounce);
+
+        // Drop shadow
+        ctx.fillStyle = 'rgba(20, 27, 52, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(0, 2 - bounce, car.len * 0.46, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (car.dir < 0) {
+          ctx.scale(-1, 1);
+        }
+
+        // Headlight cone at dusk/night
+        if (nightAlpha > 0.25 && car.speed > 1) {
+          const hlGrad = ctx.createLinearGradient(car.len * 0.46, -12, car.len * 0.46 + 90, -4);
+          hlGrad.addColorStop(0, `rgba(255, 245, 190, ${(0.45 * nightAlpha).toFixed(2)})`);
+          hlGrad.addColorStop(1, 'rgba(255, 245, 190, 0)');
+          ctx.fillStyle = hlGrad;
+          ctx.beginPath();
+          ctx.moveTo(car.len * 0.46, -13);
+          ctx.lineTo(car.len * 0.46 + 92, -26);
+          ctx.lineTo(car.len * 0.46 + 92, 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        const hw = car.len / 2;
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.8;
+        ctx.fillStyle = car.color;
+
+        // 6 Distinct Car Bodies
+        ctx.beginPath();
+        if (car.body === 'van') {
+          ctx.moveTo(-hw, -4);
+          ctx.lineTo(-hw, -30);
+          ctx.quadraticCurveTo(-hw, -36, -hw + 8, -36);
+          ctx.lineTo(hw - 14, -36);
+          ctx.quadraticCurveTo(hw - 4, -36, hw - 2, -20);
+          ctx.lineTo(hw, -16);
+          ctx.quadraticCurveTo(hw + 2, -4, hw - 4, -4);
+          ctx.closePath();
+        } else if (car.body === 'suv') {
+          ctx.moveTo(-hw, -4);
+          ctx.lineTo(-hw + 2, -31);
+          ctx.quadraticCurveTo(-hw + 4, -34, -hw + 12, -34);
+          ctx.lineTo(hw - 20, -34);
+          ctx.lineTo(hw - 12, -19);
+          ctx.lineTo(hw, -16);
+          ctx.quadraticCurveTo(hw + 2, -4, hw - 4, -4);
+          ctx.closePath();
+        } else if (car.body === 'hatchback') {
+          ctx.moveTo(-hw, -4);
+          ctx.lineTo(-hw + 2, -26);
+          ctx.quadraticCurveTo(-hw + 6, -32, -hw + 16, -32);
+          ctx.lineTo(hw - 22, -32);
+          ctx.lineTo(hw - 12, -18);
+          ctx.lineTo(hw, -15);
+          ctx.quadraticCurveTo(hw + 2, -4, hw - 4, -4);
+          ctx.closePath();
+        } else if (car.body === 'sports') {
+          ctx.moveTo(-hw, -4);
+          ctx.lineTo(-hw + 2, -18);
+          ctx.lineTo(-hw + 12, -27);
+          ctx.lineTo(hw - 24, -27);
+          ctx.lineTo(hw - 10, -15);
+          ctx.lineTo(hw + 2, -11);
+          ctx.quadraticCurveTo(hw + 4, -4, hw - 4, -4);
+          ctx.closePath();
+        } else {
+          // sedan & taxi
+          ctx.moveTo(-hw, -4);
+          ctx.lineTo(-hw + 2, -18);
+          ctx.lineTo(-hw + 13, -30);
+          ctx.lineTo(hw - 22, -30);
+          ctx.lineTo(hw - 12, -18);
+          ctx.lineTo(hw, -15);
+          ctx.quadraticCurveTo(hw + 2, -4, hw - 4, -4);
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        // Hero Car white racing stripe so it stands out immediately
+        if (car.isHero) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(-hw + 4, -14, car.len - 8, 3.5);
+        }
+
+        // Taxi roof sign & checker accent
+        if (car.body === 'taxi') {
+          ctx.fillStyle = '#FDE68A';
+          drawRoundedRect(ctx, -9, -36, 16, 6, 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#1F2933';
+          for (let ci = -14; ci < 14; ci += 6) {
+            ctx.fillRect(ci, -14, 3, 3);
+          }
+        }
+
+        // Windows with crisp diagonal reflection
+        ctx.fillStyle = '#BDE4F4';
+        ctx.beginPath();
+        if (car.body === 'van') {
+          ctx.rect(-hw + 6, -31, 22, 13);
+          ctx.rect(hw - 24, -31, 14, 13);
+        } else {
+          ctx.moveTo(-hw + 13, -27);
+          ctx.lineTo(hw - 23, -27);
+          ctx.lineTo(hw - 15, -18);
+          ctx.lineTo(-hw + 8, -18);
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        // Headlight & Tail light
+        ctx.fillStyle = '#FFF5B8';
+        drawRoundedRect(ctx, hw - 5, -14, 5, 5, 2);
+        ctx.fill();
+        ctx.fillStyle = car.speed < 2 ? '#FF3B30' : '#B91C1C';
+        drawRoundedRect(ctx, -hw, -14, 4, 5, 2);
+        ctx.fill();
+
+        // Turn indicator blinking when pulling in to park
+        if (car.blinking && blinkOn) {
+          ctx.fillStyle = '#F59E0B';
+          ctx.beginPath();
+          ctx.arc(hw - 4, -8, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Rotating spoked wheels
+        [-hw + 14, hw - 14].forEach((wx) => {
+          ctx.save();
+          ctx.translate(wx, -4);
+          ctx.fillStyle = '#252D38';
+          ctx.beginPath();
+          ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.rotate(car.wheelAngle);
+          ctx.fillStyle = '#E2E8F0';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(-3.8, 0);
+          ctx.lineTo(3.8, 0);
+          ctx.moveTo(0, -3.8);
+          ctx.lineTo(0, 3.8);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        ctx.restore();
+      }
+
+      function drawTwoWheeler(ctx, bike) {
+        ctx.save();
+        ctx.translate(bike.x, bike.y);
+        if (bike.dir < 0) ctx.scale(-1, 1);
+
+        // Shadow
+        ctx.fillStyle = 'rgba(20, 27, 52, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 16, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.6;
+
+        // Wheels
+        [-11, 11].forEach((wx) => {
+          ctx.save();
+          ctx.translate(wx, -5);
+          ctx.fillStyle = bike.kind === 'motorbike' ? '#252D38' : 'transparent';
+          ctx.beginPath();
+          ctx.arc(0, 0, bike.kind === 'scooter' ? 4 : 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.rotate(bike.wheelAngle);
+          ctx.beginPath();
+          ctx.moveTo(-3, 0);
+          ctx.lineTo(3, 0);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Frame
+        ctx.strokeStyle = bike.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        if (bike.kind === 'scooter') {
+          ctx.moveTo(-11, -6);
+          ctx.lineTo(9, -6);
+          ctx.lineTo(7, -23);
+        } else if (bike.kind === 'motorbike') {
+          ctx.fillStyle = bike.color;
+          drawRoundedRect(ctx, -12, -16, 22, 9, 4);
+          ctx.fill();
+          ctx.strokeStyle = '#1F2933';
+          ctx.stroke();
+        } else {
+          ctx.moveTo(-11, -6);
+          ctx.lineTo(-1, -15);
+          ctx.lineTo(9, -15);
+          ctx.lineTo(11, -6);
+          ctx.moveTo(-1, -15);
+          ctx.lineTo(-2, -6);
+        }
+        ctx.stroke();
+
+        // Rider with pedalling legs (for bicycle)
+        const pedal = Math.sin(bike.wheelAngle) * 4;
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.6;
+        // Leg
+        ctx.fillStyle = bike.trouserColor;
+        drawRoundedRect(ctx, -3, -17, 5, 11 + pedal * 0.25, 2);
+        ctx.fill();
+        ctx.stroke();
+        // Torso
+        ctx.fillStyle = bike.shirtColor;
+        drawRoundedRect(ctx, -5, -30, 10, 14, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Head & helmet
+        ctx.fillStyle = bike.skinColor;
+        ctx.beginPath();
+        ctx.arc(1, -35, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = bike.color;
+        ctx.beginPath();
+        ctx.arc(1, -37, 5.2, Math.PI, 0);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawPerson(ctx, p) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        if (p.dir < 0) ctx.scale(-1, 1);
+
+        // Shadow
+        ctx.fillStyle = 'rgba(31, 41, 51, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 8, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const swing = p.moving ? Math.sin(p.walkPhase) * (p.activity === 'jogging' ? 0.65 : 0.42) : 0;
+        ctx.strokeStyle = '#1F2933';
+        ctx.lineWidth = 1.4;
+
+        // Back leg
+        ctx.save();
+        ctx.translate(0, -13);
+        ctx.rotate(-swing);
+        ctx.fillStyle = p.trouserColor;
+        drawRoundedRect(ctx, -2.5, 0, 5, 13, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Front leg
+        ctx.save();
+        ctx.translate(0, -13);
+        ctx.rotate(swing);
+        ctx.fillStyle = p.trouserColor;
+        drawRoundedRect(ctx, -2.5, 0, 5, 13, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Torso / dress
+        ctx.fillStyle = p.dressColor;
+        if (p.isDress) {
+          ctx.beginPath();
+          ctx.moveTo(-5, -26);
+          ctx.lineTo(5, -26);
+          ctx.lineTo(8, -10);
+          ctx.lineTo(-8, -10);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          drawRoundedRect(ctx, -5.5, -26, 11, 15, 4);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Front arm + prop (shopping bag or glowing phone)
+        ctx.save();
+        ctx.translate(0, -24);
+        const armAngle = p.usingPhone ? -0.65 : -swing * 0.9;
+        ctx.rotate(armAngle);
+        ctx.fillStyle = p.skinColor;
+        drawRoundedRect(ctx, -2, 0, 4, 11, 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (p.carryingBag) {
+          ctx.fillStyle = '#F5B83D';
+          drawRoundedRect(ctx, -3, 10, 8, 9, 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (p.usingPhone) {
+          ctx.fillStyle = '#1F2933';
+          drawRoundedRect(ctx, 1, 8, 4, 6, 1);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Head & Hair
+        ctx.fillStyle = p.skinColor;
+        ctx.beginPath();
+        ctx.arc(0, -32, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = p.hairColor;
+        ctx.beginPath();
+        ctx.arc(-0.5, -34, 5.6, Math.PI * 0.9, Math.PI * 2.15);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 6. WORLD BUILDER FROM DATASET (Seeded & Deterministic)
+       * ========================================================================= */
+      function buildWorld(dataset) {
+        const seed = hashDataset(dataset);
+        const rng = mulberry32(seed);
+        const palette = pick(rng, TOWN_PALETTES);
+
+        const spacing = 265;
+        const margin = 320;
+        const streetWidth = Math.max(1750, margin * 2 + dataset.nodes.length * spacing);
+
+        const buildings = [];
+        const chargers = [];
+        const trees = [];
+        const bins = [];
+        const lamps = [];
+        const benches = [];
+        const crossings = [];
+        const speedBumps = [];
+
+        const speciesList = ['round', 'pine', 'palm', 'flowering'];
+
+        dataset.nodes.forEach((node, idx) => {
+          const bx = margin + idx * spacing;
+          const bw =
+            node.node_type === 'mall' ? 196 :
+            node.node_type === 'charging_station' ? 192 :
+            node.node_type === 'office' ? 154 : 148;
+          const bh =
+            node.node_type === 'office' ? 205 + Math.floor(rng() * 35) :
+            node.node_type === 'apartment' ? 190 + Math.floor(rng() * 28) :
+            node.node_type === 'mall' ? 142 : 122;
+
+          const wallColor = palette.walls[idx % palette.walls.length];
+          const roofColor = palette.roofs[idx % palette.roofs.length];
+          const awningColor = palette.awnings[idx % palette.awnings.length];
+          const firstLoad = dataset.frames[0]?.loads[node.id] || 60;
+
+          buildings.push({
+            id: node.id,
+            nodeType: node.node_type,
+            policy: node.policy,
+            batteryCap: node.batteryCap,
+            batteryPct: node.batteryPct,
+            shiftMsg: node.shiftMsg,
+            x: bx,
+            baseY: WORLD.sidewalkTopY + 14,
+            width: bw,
+            height: bh,
+            wallColor,
+            wallShade: wallColor,
+            roofColor,
+            awningColor,
+            peakKwh: Math.max(80, firstLoad * 1.45),
+          });
+
+          // Sidewalk EV chargers placed right along kerb in front of node
+          const chargerCount = Math.min(3, Math.max(1, Math.round(node.chargers / 2)));
+          for (let c = 0; c < chargerCount; c++) {
+            const cx = bx + 28 + c * 62;
+            const isFault = idx === dataset.nodes.length - 1 && c === chargerCount - 1 && rng() > 0.45;
+            chargers.push({
+              id: `${node.id}_ch_${c + 1}`,
+              nodeId: node.id,
+              x: cx,
+              y: WORLD.sidewalkBottomY - 12,
+              status: isFault ? 'fault' : 'free', // free | queued | charging | fault
+              kwRate: 11 + Math.round(rng() * 24),
+              isRenewable: node.policy === 'green_first' || rng() > 0.45,
+              occupantCar: null,
+              queuedCar: null,
+            });
+          }
+
+          // Trees between buildings
+          trees.push({
+            x: bx - 36,
+            y: WORLD.sidewalkTopY + 18,
+            species: speciesList[idx % speciesList.length],
+            scale: 0.9 + rng() * 0.25,
+            phase: rng() * Math.PI * 2,
+          });
+
+          if (idx % 2 === 0) {
+            trees.push({
+              x: bx + bw + 26,
+              y: WORLD.sidewalkTopY + 16,
+              species: speciesList[(idx + 2) % speciesList.length],
+              scale: 0.85 + rng() * 0.22,
+              phase: rng() * Math.PI * 2,
+            });
+          }
+
+          // Street Lamps, Dustbins & Benches
+          lamps.push({ x: bx - 16, y: WORLD.sidewalkBottomY - 14 });
+          bins.push({
+            x: bx + bw - 10,
+            y: WORLD.sidewalkBottomY - 14,
+            isSmart: idx % 2 === 0,
+            fillLevel: 0.22 + rng() * 0.45,
+            lidAngle: 0,
+            lidTimer: 0,
+          });
+          if (idx % 2 === 1) {
+            benches.push({ x: bx + 22, y: WORLD.sidewalkBottomY - 40 });
+          }
+
+          // Zebra crossings & speed bumps spaced along road
+          if (idx % 2 === 1 && idx < dataset.nodes.length - 1) {
+            crossings.push(bx + bw + 34);
+          }
+          if (idx % 3 === 1) {
+            speedBumps.push(bx - 52);
+          }
+        });
+
+        // Stars & Clouds
+        const stars = Array.from({ length: 70 }, () => ({
+          x: rng() * 2400,
+          y: 22 + rng() * 220,
+          r: 1 + rng() * 1.6,
+          phase: rng() * Math.PI * 2,
+        }));
+
+        const clouds = Array.from({ length: 10 }, (_, i) => ({
+          x: i * 240 + rng() * 120,
+          y: 44 + rng() * 130,
+          scale: 0.7 + rng() * 0.55,
+          speed: 8 + rng() * 10,
+        }));
+
+        // Vehicles (Cars including vivid RED hero car + Bikes/Scooters = ~30 total)
+        const carBodies = ['hatchback', 'sedan', 'suv', 'van', 'taxi', 'sports'];
+        const cars = [];
+        // Hero vivid RED car (idx 0)
+        cars.push({
+          id: 'hero_red_ev',
+          isHero: true,
+          body: 'hatchback',
+          color: '#E5483A',
+          len: 56,
+          x: margin - 45,
+          y: WORLD.lane1Y,
+          laneY: WORLD.lane1Y,
+          dir: 1,
+          speed: 96,
+          baseSpeed: 105,
+          wheelAngle: 0,
+          bumpOffset: 0,
+          mode: 'driving', // driving | pulling_in | waiting_driver | charging | queued | pulling_out
+          targetCharger: chargers[1] || chargers[0],
+          chargeState: 'charging',
+          batteryPct: 0.34,
+          sessionCost: 0,
+          blinking: false,
+          driver: null,
+          nextChargeCooldown: 1.5,
+        });
+
+        for (let i = 1; i < 20; i++) {
+          const body = carBodies[i % carBodies.length];
+          const dir = i % 2 === 0 ? 1 : -1;
+          const laneY = dir > 0 ? WORLD.lane2Y : WORLD.lane1Y;
+          cars.push({
+            id: `car_${i}`,
+            isHero: false,
+            body,
+            color: body === 'taxi' ? '#F5B83D' : pick(rng, CAR_PAINTS),
+            len: body === 'van' ? 68 : body === 'suv' ? 62 : body === 'sports' ? 58 : 54,
+            x: (i / 20) * streetWidth,
+            y: laneY,
+            laneY,
+            dir,
+            speed: 75 + rng() * 48,
+            baseSpeed: 82 + rng() * 42,
+            wheelAngle: 0,
+            bumpOffset: 0,
+            mode: 'driving',
+            targetCharger: null,
+            chargeState: 'charging',
+            batteryPct: 0.25 + rng() * 0.3,
+            sessionCost: 0,
+            blinking: false,
+            driver: null,
+            nextChargeCooldown: 2 + rng() * 14,
+          });
+        }
+
+        // Bicycles, E-Scooters, Motorbikes (10 total -> 30 vehicles total)
+        const bikeKinds = ['bicycle', 'scooter', 'motorbike'];
+        const bikes = Array.from({ length: 10 }, (_, i) => {
+          const dir = i % 2 === 0 ? 1 : -1;
+          return {
+            kind: bikeKinds[i % bikeKinds.length],
+            x: rng() * streetWidth,
+            y: dir > 0 ? WORLD.roadBottomY - 12 : WORLD.roadTopY + 12,
+            dir,
+            speed: 44 + rng() * 38,
+            wheelAngle: 0,
+            color: pick(rng, DRESS_COLORS),
+            skinColor: pick(rng, SKIN_TONES),
+            shirtColor: pick(rng, DRESS_COLORS),
+            trouserColor: pick(rng, TROUSER_COLORS),
+          };
+        });
+
+        // People (26 varied citizens: walking, jogging, waiting, carrying bags, phone)
+        const activities = ['walking', 'jogging', 'waiting', 'walking', 'walking'];
+        const people = Array.from({ length: 26 }, (_, i) => {
+          const act = activities[i % activities.length];
+          const crossingIdx = i % Math.max(1, crossings.length);
+          const isCrossingWalker = i < 4 && crossings.length > 0;
+          return {
+            id: `person_${i}`,
+            x: isCrossingWalker ? crossings[crossingIdx] : rng() * streetWidth,
+            y: isCrossingWalker ? WORLD.sidewalkBottomY - 14 : WORLD.sidewalkTopY + 34 + rng() * 34,
+            baseY: WORLD.sidewalkTopY + 34 + rng() * 34,
+            dir: rng() > 0.5 ? 1 : -1,
+            speed: act === 'jogging' ? 56 : act === 'waiting' ? 0 : 24 + rng() * 16,
+            activity: act,
+            moving: act !== 'waiting',
+            walkPhase: rng() * Math.PI * 2,
+            skinColor: pick(rng, SKIN_TONES),
+            hairColor: pick(rng, HAIR_COLORS),
+            dressColor: pick(rng, DRESS_COLORS),
+            trouserColor: pick(rng, TROUSER_COLORS),
+            isDress: rng() > 0.55,
+            carryingBag: act === 'walking' && rng() > 0.62,
+            usingPhone: act !== 'jogging' && rng() > 0.65,
+            isCrossing: isCrossingWalker,
+            crossTargetY: WORLD.foregroundTopY + 8,
+            crossWait: rng() * 6,
+            role: 'pedestrian', // pedestrian | driver
+            driverPhase: null,
+            linkedCar: null,
+          };
+        });
+
+        // 80 Falling Leaves
+        const leaves = Array.from({ length: 80 }, () => {
+          const t = trees.length ? pick(rng, trees) : { x: rng() * streetWidth, y: WORLD.sidewalkTopY };
+          return {
+            x: t.x + (rng() - 0.5) * 60,
+            y: t.y - 40 - rng() * 55,
+            vx: 0,
+            vy: 14 + rng() * 18,
+            spiralPhase: rng() * Math.PI * 2,
+            size: 3 + rng() * 2.5,
+            colorIdx: Math.floor(rng() * 4),
+            landedTimer: 0,
+            originTree: t,
+          };
+        });
+
+        // Foreground grass blades
+        const grassBlades = Array.from({ length: Math.floor(streetWidth / 14) }, (_, i) => ({
+          x: i * 14 + rng() * 8,
+          y: WORLD.foregroundTopY + 12 + rng() * 48,
+          h: 8 + rng() * 9,
+          phase: rng() * Math.PI * 2,
+          hasFlower: rng() > 0.86,
+          flowerCol: pick(rng, ['#F5B83D', '#FFFFFF', '#E5483A']),
+        }));
+
+        // Rain drops buffer (reused when weather is light_rain)
+        const raindrops = Array.from({ length: 95 }, () => ({
+          x: rng() * 1800,
+          y: rng() * 680,
+          len: 10 + rng() * 10,
+        }));
+
+        return {
+          dataset,
+          streetWidth,
+          buildings,
+          chargers,
+          trees,
+          bins,
+          lamps,
+          benches,
+          crossings,
+          speedBumps,
+          stars,
+          clouds,
+          cars,
+          bikes,
+          people,
+          leaves,
+          grassBlades,
+          raindrops,
+          skylineCanvas: createSkylineLayer(streetWidth, rng),
+          roadCanvas: createRoadTile(streetWidth, crossings, speedBumps),
+        };
+      }
+
+      /* =========================================================================
+       * 7. MAIN ENGINE & INTERACTIVE HUD STATE
+       * ========================================================================= */
+      const canvas = document.getElementById('streetCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const datasets = {
+        summer: buildSampleDataset('summer'),
+        autumn: buildSampleDataset('autumn'),
+      };
+      let activeDatasetKey = 'summer';
+      let world = buildWorld(datasets[activeDatasetKey]);
+
+      let simTimeSeconds = datasets[activeDatasetKey].initialHourIndex * 3600;
+      let isPlaying = true;
+      let speedMultiplier = 1;
+      let followHeroCar = false;
+      let selectedItem = { kind: 'building', id: world.buildings[0]?.id };
+
+      // Camera & viewport
+      const cam = {
+        x: 20,
+        zoom: 1,
+        dragging: false,
+        dragStartX: 0,
+        dragCamX: 0,
+        dragMoved: false,
+      };
+      const keysPressed = new Set();
+
+      // DOM HUD references
+      const clockPill = document.getElementById('clockPill');
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const followHeroBtn = document.getElementById('followHeroBtn');
+      const switchDatasetBtn = document.getElementById('switchDatasetBtn');
+      const weatherLabel = document.getElementById('weatherLabel');
+      const windSpeedLabel = document.getElementById('windSpeedLabel');
+      const windArrow = document.getElementById('windArrow');
+      const nodeListEl = document.getElementById('nodeList');
+      const siteCountBadge = document.getElementById('siteCountBadge');
+      const detailTitle = document.getElementById('detailTitle');
+      const detailPolicy = document.getElementById('detailPolicy');
+      const detailBody = document.getElementById('detailBody');
+      const cntFree = document.getElementById('cntFree');
+      const cntQueued = document.getElementById('cntQueued');
+      const cntCharging = document.getElementById('cntCharging');
+      const cntFault = document.getElementById('cntFault');
+      const gridLoadFill = document.getElementById('gridLoadFill');
+      const gridLoadText = document.getElementById('gridLoadText');
+      const eventTicker = document.getElementById('eventTicker');
+
+      function getCurrentFrameInfo() {
+        const frames = world.dataset.frames;
+        const totalHours = Math.floor(simTimeSeconds / 3600);
+        const frameIdx = ((totalHours % frames.length) + frames.length) % frames.length;
+        const minute = Math.floor((simTimeSeconds % 3600) / 60);
+        const frame = frames[frameIdx];
+        const hourFloat = frameIdx + minute / 60;
+        return { frame, frameIdx, minute, hourFloat };
+      }
+
+      function renderHudPanels() {
+        const { frame, frameIdx, minute, hourFloat } = getCurrentFrameInfo();
+        const sky = getSkyProfile(hourFloat);
+        const env = getSeasonAndWeather(frame.timestamp, world.dataset);
+        const datePart = frame.timestamp.slice(0, 10);
+        const timeStr = `${String(frameIdx).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+        clockPill.textContent = `${datePart} · ${timeStr} (${sky.phase} · ${env.season})`;
+
+        weatherLabel.textContent = env.weather === 'light_rain' ? 'Light Rain' : env.weather === 'cloudy' ? 'Cloudy' : 'Clear';
+        const windKmh = Math.round(env.windBase + Math.sin(performance.now() * 0.0007) * 4);
+        windSpeedLabel.textContent = `${windKmh} km/h`;
+        windArrow.style.transform = `rotate(${Math.round(Math.sin(performance.now() * 0.0005) * 14)}deg)`;
+
+        // Charger counts
+        let free = 0, queued = 0, charging = 0, fault = 0;
+        world.chargers.forEach((ch) => {
+          if (ch.status === 'free') free++;
+          else if (ch.status === 'queued') queued++;
+          else if (ch.status === 'charging') charging++;
+          else fault++;
+        });
+        cntFree.textContent = String(free);
+        cntQueued.textContent = String(queued);
+        cntCharging.textContent = String(charging);
+        cntFault.textContent = String(fault);
+
+        // Total grid load
+        const totalLoad = Object.values(frame.loads).reduce((s, v) => s + v, 0);
+        const cap = world.dataset.gridCapacityKwh;
+        const pct = Math.min(100, Math.round((totalLoad / cap) * 100));
+        gridLoadFill.style.width = pct + '%';
+        gridLoadFill.style.background = pct > 90 ? '#DC2626' : pct > 75 ? '#F59E0B' : '#0F766E';
+        gridLoadText.textContent = `${totalLoad.toFixed(0)} / ${cap} kWh`;
+
+        const tickerIdx = Math.floor(performance.now() / 6500) % world.dataset.tickerMessages.length;
+        eventTicker.textContent = world.dataset.tickerMessages[tickerIdx];
+
+        // Left site list
+        siteCountBadge.textContent = `${world.buildings.length} sites`;
+        nodeListEl.innerHTML = world.buildings.map((b) => {
+          const load = frame.loads[b.id] || 0;
+          const barW = Math.min(100, Math.round((load / b.peakKwh) * 100));
+          const isSel = selectedItem && selectedItem.kind === 'building' && selectedItem.id === b.id;
+          return `
+            <div class="node-row ${isSel ? 'selected' : ''}" data-node-id="${b.id}">
+              <div class="node-row-top">
+                <span class="node-name">${b.id}</span>
+                <span class="node-kwh">${load.toFixed(1)} kWh</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${barW}%"></div></div>
+              <div class="node-sub">
+                <span>${b.nodeType.replace('_', ' ')}</span>
+                <span>${b.policy.replace('_', ' ')}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Right detail panel
+        if (selectedItem && selectedItem.kind === 'charger') {
+          const ch = world.chargers.find((c) => c.id === selectedItem.id) || world.chargers[0];
+          const car = ch.occupantCar;
+          detailTitle.textContent = ch.id;
+          detailPolicy.textContent = ch.status.toUpperCase();
+          detailBody.innerHTML = `
+            <div class="detail-kv">
+              <div class="kv-box"><div class="kv-label">Host Node</div><div class="kv-val" style="font-size:12px;">${ch.nodeId}</div></div>
+              <div class="kv-box"><div class="kv-label">Output Rate</div><div class="kv-val">${ch.kwRate} kW</div></div>
+              <div class="kv-box"><div class="kv-label">Tariff Source</div><div class="kv-val">${ch.isRenewable ? 'Solar / Green' : 'Grid Mix'}</div></div>
+              <div class="kv-box"><div class="kv-label">Active EV</div><div class="kv-val">${car ? (car.isHero ? 'Red Hero EV' : car.body) : 'Idle Bay'}</div></div>
+            </div>
+            <div class="kv-box">
+              <div class="kv-label">Live Session</div>
+              <div style="margin-top:4px; font-size:12px; color:var(--ink);">
+                ${car ? `SoC ${Math.round(car.batteryPct * 100)}% · $${car.sessionCost.toFixed(2)} accrued` : ch.status === 'fault' ? 'Maintenance fault flag active' : 'Ready for next incoming EV'}
+              </div>
+            </div>
+          `;
+        } else {
+          const b = world.buildings.find((item) => item.id === selectedItem?.id) || world.buildings[0];
+          const load = frame.loads[b.id] || 0;
+          const siteChargers = world.chargers.filter((c) => c.nodeId === b.id);
+          const busyCount = siteChargers.filter((c) => c.status === 'charging' || c.status === 'queued').length;
+          detailTitle.textContent = b.id;
+          detailPolicy.textContent = b.policy.replace('_', ' ');
+          detailBody.innerHTML = `
+            <div class="detail-kv">
+              <div class="kv-box"><div class="kv-label">Live Demand</div><div class="kv-val">${load.toFixed(1)} kWh</div></div>
+              <div class="kv-box"><div class="kv-label">Site Type</div><div class="kv-val" style="text-transform:capitalize;">${b.nodeType.replace('_', ' ')}</div></div>
+              <div class="kv-box"><div class="kv-label">Battery SoC</div><div class="kv-val">${Math.round(b.batteryPct * 100)}% (${b.batteryCap} kWh)</div></div>
+              <div class="kv-box"><div class="kv-label">Active Bays</div><div class="kv-val">${busyCount} / ${siteChargers.length}</div></div>
+            </div>
+            <div class="kv-box">
+              <div class="kv-label">Agent Policy Note</div>
+              <div style="margin-top:4px; font-size:12px; color:var(--ink-secondary); line-height:1.45;">
+                ${b.shiftMsg ? b.shiftMsg + ' under local policy.' : 'Normal dispatch aligned with green solar surplus and FedAvg forecast.'}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      /* =========================================================================
+       * 8. SIMULATION UPDATE LOOP (Fixed-step / Clamped dt)
+       * ========================================================================= */
+      function spawnDriverForCar(car, charger, phase) {
+        const driver = {
+          id: `drv_${car.id}`,
+          x: car.x - 10,
+          y: WORLD.sidewalkBottomY - 14,
+          dir: charger.x >= car.x ? 1 : -1,
+          speed: 36,
+          moving: true,
+          walkPhase: 0,
+          skinColor: car.isHero ? '#E8B896' : SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)],
+          hairColor: car.isHero ? '#2A211C' : HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)],
+          dressColor: car.isHero ? '#0F766E' : DRESS_COLORS[Math.floor(Math.random() * DRESS_COLORS.length)],
+          trouserColor: '#2F3A48',
+          isDress: !car.isHero && Math.random() > 0.5,
+          carryingBag: false,
+          usingPhone: true,
+          role: 'driver',
+          driverPhase: phase, // to_charger | tapping_phone | plugged_idle | unplugging
+          timer: 0,
+          linkedCar: car,
+          linkedCharger: charger,
+        };
+        car.driver = driver;
+        return driver;
+      }
+
+      function updateWorld(dt) {
+        const simStep = isPlaying ? dt * speedMultiplier : 0;
+        simTimeSeconds += simStep * 280; // ~13s per simulated day at 16x, ~3.5m at 1x
+
+        const { frame, hourFloat } = getCurrentFrameInfo();
+        const env = getSeasonAndWeather(frame.timestamp, world.dataset);
+        const totalLoad = Object.values(frame.loads).reduce((s, v) => s + v, 0);
+        const demandPressure = Math.min(1, totalLoad / world.dataset.gridCapacityKwh);
+        const windSpeed = env.windBase * (0.85 + 0.3 * Math.sin(performance.now() * 0.0004));
+
+        // Clouds drift with global wind
+        world.clouds.forEach((cl) => {
+          cl.x += (cl.speed + windSpeed * 1.1) * dt;
+        });
+
+        // Raindrops
+        if (env.weather === 'light_rain') {
+          world.raindrops.forEach((rd) => {
+            rd.x += windSpeed * 6 * dt;
+            rd.y += 420 * dt;
+            if (rd.y > WORLD.groundHeight) {
+              rd.y = -20;
+              rd.x = Math.random() * 1800;
+            }
+          });
+        }
+
+        // Leaves falling in spiral + wind drift
+        world.leaves.forEach((lf) => {
+          if (lf.landedTimer > 0) {
+            lf.landedTimer -= dt;
+            if (lf.landedTimer <= 0) {
+              lf.x = lf.originTree.x + (Math.random() - 0.5) * 38;
+              lf.y = lf.originTree.y - 44 - Math.random() * 48;
+            }
+            return;
+          }
+          lf.spiralPhase += dt * 3.4;
+          lf.x += (windSpeed * 2.2 + Math.cos(lf.spiralPhase) * 24) * dt;
+          lf.y += lf.vy * dt;
+          if (lf.y >= WORLD.sidewalkBottomY + Math.random() * 140) {
+            lf.landedTimer = 1.8 + Math.random() * 2.5;
+          }
+        });
+
+        // Smart bins gradually fill up
+        world.bins.forEach((bin) => {
+          if (bin.isSmart && isPlaying) {
+            bin.fillLevel = Math.min(0.95, bin.fillLevel + dt * 0.004 * speedMultiplier);
+          }
+          if (bin.lidTimer > 0) {
+            bin.lidTimer -= dt;
+            bin.lidAngle = Math.min(0.95, bin.lidAngle + dt * 5);
+          } else {
+            bin.lidAngle = Math.max(0, bin.lidAngle - dt * 4);
+          }
+        });
+
+        // People & Crosswalk Pedestrians
+        world.people.forEach((p) => {
+          if (p.isCrossing && world.crossings.length > 0) {
+            if (p.crossWait > 0) {
+              p.crossWait -= dt;
+              p.moving = false;
+            } else {
+              p.moving = true;
+              p.walkPhase += dt * 7;
+              const targetY = p.dir > 0 ? WORLD.foregroundTopY + 10 : WORLD.sidewalkBottomY - 16;
+              const dy = targetY - p.y;
+              if (Math.abs(dy) < 3) {
+                p.dir *= -1;
+                p.crossWait = 4 + Math.random() * 5;
+              } else {
+                p.y += Math.sign(dy) * 34 * dt;
+              }
+            }
+            return;
+          }
+
+          if (!p.moving) return;
+          p.walkPhase += dt * (p.activity === 'jogging' ? 11 : 6.5);
+          p.x += p.dir * p.speed * dt;
+          if (p.x > world.streetWidth - 40) p.dir = -1;
+          if (p.x < 40) p.dir = 1;
+
+          // Trigger smart bin flip when passing closely
+          world.bins.forEach((bin) => {
+            if (Math.abs(p.x - bin.x) < 12 && Math.random() < 0.015) {
+              bin.lidTimer = 0.7;
+              if (bin.isSmart) bin.fillLevel = Math.min(0.98, bin.fillLevel + 0.04);
+            }
+          });
+        });
+
+        // Bicycles, E-Scooters, Motorbikes
+        world.bikes.forEach((bk) => {
+          bk.x += bk.dir * bk.speed * dt;
+          bk.wheelAngle += (bk.speed * dt) / 6;
+          if (bk.x > world.streetWidth + 50) bk.x = -50;
+          if (bk.x < -50) bk.x = world.streetWidth + 50;
+        });
+
+        // Active crossers on road so cars yield cleanly
+        const activeCrossers = world.people.filter(
+          (p) => p.isCrossing && p.y > WORLD.roadTopY - 8 && p.y < WORLD.roadBottomY + 8
+        );
+
+        // Cars + Main Charging Story Loop
+        world.cars.forEach((car) => {
+          if (car.nextChargeCooldown > 0) car.nextChargeCooldown -= dt;
+
+          // Check speed bumps for gentle suspension bounce
+          let onBump = false;
+          for (let i = 0; i < world.speedBumps.length; i++) {
+            if (Math.abs(car.x - world.speedBumps[i]) < 14 && car.mode === 'driving') {
+              onBump = true;
+              break;
+            }
+          }
+          car.bumpOffset += ((onBump ? -4.2 : 0) - car.bumpOffset) * Math.min(1, dt * 14);
+
+          if (car.mode === 'driving') {
+            // Yield at zebra crossings if pedestrian is crossing
+            let shouldYield = false;
+            for (let i = 0; i < activeCrossers.length; i++) {
+              const dist = (activeCrossers[i].x - car.x) * car.dir;
+              if (dist > 34 && dist < 82) {
+                shouldYield = true;
+                break;
+              }
+            }
+
+            // Look for free (or busy to queue behind) charger bay to start Charging Story
+            if (car.nextChargeCooldown <= 0 && (car.isHero || Math.random() < 0.035)) {
+              const freeCandidate =
+                (car.isHero && car.targetCharger && car.targetCharger.status === 'free'
+                  ? car.targetCharger
+                  : null) ||
+                world.chargers.find(
+                  (ch) =>
+                    ch.status === 'free' &&
+                    Math.abs(ch.x - car.x) < 220 &&
+                    (ch.x - car.x) * car.dir > 25
+                );
+
+              if (freeCandidate && freeCandidate.status === 'free') {
+                car.targetCharger = freeCandidate;
+                freeCandidate.occupantCar = car;
+                freeCandidate.status = demandPressure > 0.72 && !car.isHero ? 'queued' : 'charging';
+                car.chargeState = freeCandidate.status === 'queued' ? 'queued' : 'charging';
+                car.mode = 'pulling_in';
+                car.blinking = true;
+              } else if (!car.isHero && demandPressure > 0.45) {
+                // Queue behind an active charger so queued cars visibly turn LED amber and take the next freed slot
+                const busyCandidate = world.chargers.find(
+                  (ch) =>
+                    ch.status === 'charging' &&
+                    !ch.queuedCar &&
+                    Math.abs(ch.x - car.x) < 190 &&
+                    (ch.x - car.x) * car.dir > 20
+                );
+                if (busyCandidate) {
+                  car.targetCharger = busyCandidate;
+                  busyCandidate.queuedCar = car;
+                  busyCandidate.status = 'queued';
+                  car.chargeState = 'queued';
+                  car.mode = 'queued_waiting';
+                  car.blinking = true;
+                }
+              }
+            }
+
+            const targetSpeed = shouldYield ? 0 : car.baseSpeed * (0.75 + demandPressure * 0.25);
+            car.speed += (targetSpeed - car.speed) * Math.min(1, dt * 6);
+            car.x += car.dir * car.speed * dt;
+            car.wheelAngle += (car.speed * dt) / 7.5;
+
+            if (car.x > world.streetWidth + 80) car.x = -80;
+            if (car.x < -80) car.x = world.streetWidth + 80;
+          } else if (car.mode === 'queued_waiting') {
+            const ch = car.targetCharger;
+            const waitX = ch.x - car.dir * 76;
+            const dx = waitX - car.x;
+            car.x += dx * Math.min(1, dt * 3);
+            car.speed = Math.abs(dx) > 4 ? 20 : 0;
+            car.wheelAngle += car.speed > 2 ? dt * 3 : 0;
+            if (ch.occupantCar === null && ch.status !== 'fault') {
+              ch.queuedCar = null;
+              ch.occupantCar = car;
+              ch.status = 'charging';
+              car.chargeState = 'charging';
+              car.mode = 'pulling_in';
+            }
+          } else if (car.mode === 'pulling_in') {
+            const ch = car.targetCharger;
+            const parkX = ch.x;
+            const parkY = WORLD.roadTopY + 32;
+            const dx = parkX - car.x;
+            const dy = parkY - car.y;
+            car.x += dx * Math.min(1, dt * 3.5);
+            car.y += dy * Math.min(1, dt * 3.5);
+            car.wheelAngle += dt * 4;
+            car.speed = 18;
+            if (Math.hypot(dx, dy) < 4) {
+              car.x = parkX;
+              car.y = parkY;
+              car.speed = 0;
+              car.blinking = false;
+              car.batteryPct = 0.28 + Math.random() * 0.14;
+              car.sessionCost = 0.1;
+              car.mode = 'waiting_driver';
+              spawnDriverForCar(car, ch, 'to_charger');
+            }
+          } else if (car.mode === 'waiting_driver' && car.driver) {
+            const drv = car.driver;
+            drv.walkPhase += dt * 7;
+            if (drv.driverPhase === 'to_charger') {
+              const dx = car.targetCharger.x - 14 - drv.x;
+              if (Math.abs(dx) < 3) {
+                drv.driverPhase = 'tapping_phone';
+                drv.timer = 1.0;
+                drv.moving = false;
+              } else {
+                drv.x += Math.sign(dx) * drv.speed * dt;
+              }
+            } else if (drv.driverPhase === 'tapping_phone') {
+              drv.timer -= dt;
+              if (drv.timer <= 0) {
+                drv.driverPhase = 'plugged_idle';
+                car.mode = 'charging';
+                car.targetCharger.status = car.targetCharger.queuedCar ? 'queued' : 'charging';
+                car.chargeState = 'charging';
+              }
+            }
+          } else if (car.mode === 'charging') {
+            const ch = car.targetCharger;
+            const chargeRate = (0.048 * Math.min(4, speedMultiplier)) * dt;
+            car.batteryPct = Math.min(0.95, car.batteryPct + chargeRate);
+            car.sessionCost += ch.kwRate * 0.14 * chargeRate * 10;
+            if (car.batteryPct >= 0.94) {
+              car.chargeState = 'complete';
+              car.mode = 'finishing';
+              if (car.driver) {
+                car.driver.driverPhase = 'unplugging';
+                car.driver.timer = 0.9;
+                car.driver.moving = false;
+              }
+            }
+          } else if (car.mode === 'finishing') {
+            const drv = car.driver;
+            if (drv && drv.driverPhase === 'unplugging') {
+              drv.timer -= dt;
+              if (drv.timer <= 0) {
+                drv.driverPhase = 'walk_back';
+                drv.moving = true;
+                drv.dir = car.x - 12 >= drv.x ? 1 : -1;
+              }
+            } else if (drv && drv.driverPhase === 'walk_back') {
+              drv.walkPhase += dt * 7;
+              const dx = (car.x - 10) - drv.x;
+              if (Math.abs(dx) < 4) {
+                car.driver = null;
+                car.targetCharger.occupantCar = null;
+                car.targetCharger.status = car.targetCharger.queuedCar ? 'queued' : 'free';
+                car.mode = 'pulling_out';
+                car.blinking = true;
+              } else {
+                drv.x += Math.sign(dx) * drv.speed * dt;
+              }
+            } else {
+              car.targetCharger.occupantCar = null;
+              car.targetCharger.status = car.targetCharger.queuedCar ? 'queued' : 'free';
+              car.mode = 'pulling_out';
+            }
+          } else if (car.mode === 'pulling_out') {
+            const dy = car.laneY - car.y;
+            car.y += dy * Math.min(1, dt * 3.2);
+            car.x += car.dir * 62 * dt;
+            car.wheelAngle += dt * 7;
+            if (Math.abs(dy) < 2) {
+              car.y = car.laneY;
+              car.blinking = false;
+              car.targetCharger = null;
+              car.mode = 'driving';
+              car.nextChargeCooldown = car.isHero ? 5.0 : 12 + Math.random() * 14;
+            }
+          }
+        });
+      }
+
+      /* =========================================================================
+       * 9. CANVAS RENDER PIPELINE (High-DPI + Offscreen Cached Layers)
+       * ========================================================================= */
+      function renderScene() {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+          canvas.width = Math.round(rect.width * dpr);
+          canvas.height = Math.round(rect.height * dpr);
+        }
+
+        const vw = rect.width;
+        const vh = rect.height;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const { frame, hourFloat } = getCurrentFrameInfo();
+        const skyProfile = getSkyProfile(hourFloat);
+        const env = getSeasonAndWeather(frame.timestamp, world.dataset);
+        const windTime = performance.now() * 0.001;
+        const windOffset = Math.sin(windTime * 2.1) * (0.4 + env.windBase * 0.025);
+        const blinkOn = Math.floor(performance.now() / 320) % 2 === 0;
+
+        // Follow Red Hero Car camera tracking
+        if (followHeroCar) {
+          const hero = world.cars[0];
+          const desiredCamX = hero.x - (vw / cam.zoom) * 0.5;
+          const maxCam = Math.max(0, world.streetWidth - vw / cam.zoom);
+          cam.x += (Math.max(0, Math.min(maxCam, desiredCamX)) - cam.x) * 0.09;
+        }
+
+        // 1. Sky + Sun/Moon + Stars + Clouds
+        drawSkyAndBackdrop(
+          ctx,
+          vw,
+          vh,
+          cam.x,
+          skyProfile,
+          world.stars,
+          world.clouds,
+          skyProfile.nightAlpha,
+          env.weather
+        );
+
+        // Fit vertical scene height neatly inside viewport with zoom
+        const baseScale = Math.min(1.18, vh / WORLD.groundHeight);
+        const effScale = baseScale * cam.zoom;
+        const yOffset = vh - WORLD.groundHeight * effScale;
+
+        ctx.save();
+        ctx.translate(0, yOffset);
+        ctx.scale(effScale, effScale);
+
+        // 2. Far Skyline Parallax (0.25x)
+        const skyPan = -(cam.x * 0.25) % world.skylineCanvas.width;
+        ctx.drawImage(world.skylineCanvas, skyPan, WORLD.skyBottomY - world.skylineCanvas.height + 10);
+        ctx.drawImage(world.skylineCanvas, skyPan + world.skylineCanvas.width, WORLD.skyBottomY - world.skylineCanvas.height + 10);
+
+        // Camera Horizontal Transform for Mid-ground, Sidewalk, Road
+        ctx.translate(-cam.x, 0);
+
+        // Cached Static Sidewalk + Asphalt + Crossings + Grass Verge
+        ctx.drawImage(world.roadCanvas, 0, 0);
+
+        // 3. Mid-ground: Buildings & Trees
+        world.buildings.forEach((b) => {
+          const isSel = selectedItem && selectedItem.kind === 'building' && selectedItem.id === b.id;
+          drawBuilding(ctx, b, frame.loads[b.id] || 60, skyProfile.nightAlpha, windOffset, isSel, hourFloat);
+        });
+
+        world.trees.forEach((t) => {
+          drawTree(ctx, t, windTime, env.windBase, env.leafPalette, env.season);
+        });
+
+        // 4. Sidewalk Props: Benches, Bins, Lamps, Chargers, People
+        world.benches.forEach((bn) => drawBench(ctx, bn.x, bn.y));
+        world.bins.forEach((bin) => drawDustbin(ctx, bin));
+        world.lamps.forEach((lp) => drawStreetLamp(ctx, lp.x, lp.y, skyProfile.nightAlpha));
+
+        world.chargers.forEach((ch) => {
+          const isSel = selectedItem && selectedItem.kind === 'charger' && selectedItem.id === ch.id;
+          const connected = ch.occupantCar && ch.occupantCar.mode === 'charging' ? ch.occupantCar : null;
+          drawCharger(ctx, ch, isSel, connected);
+        });
+
+        // Pedestrians & Drivers
+        world.people.forEach((p) => drawPerson(ctx, p));
+        world.cars.forEach((car) => {
+          if (car.driver) drawPerson(ctx, car.driver);
+        });
+
+        // 5. Road Vehicles (Upper Lane -> Lower Lane -> Bikes)
+        world.bikes.filter((b) => b.dir < 0).forEach((b) => drawTwoWheeler(ctx, b));
+        world.cars.filter((c) => c.y <= WORLD.roadMidY).forEach((c) => drawCar(ctx, c, skyProfile.nightAlpha, blinkOn));
+        world.cars.filter((c) => c.y > WORLD.roadMidY).forEach((c) => drawCar(ctx, c, skyProfile.nightAlpha, blinkOn));
+        world.bikes.filter((b) => b.dir > 0).forEach((b) => drawTwoWheeler(ctx, b));
+
+        // Floating Status Cards over charging / queued / complete cars
+        world.cars.forEach((car) => {
+          if (
+            car.targetCharger &&
+            (car.mode === 'charging' || car.mode === 'finishing' || car.mode === 'waiting_driver')
+          ) {
+            drawFloatingStatusCard(ctx, car, car.targetCharger);
+          }
+        });
+
+        // 6. Foreground: Wind-swaying Grass Blades & Falling Leaves
+        ctx.strokeStyle = '#3B6633';
+        ctx.lineWidth = 1.6;
+        world.grassBlades.forEach((gb) => {
+          const bend = Math.sin(windTime * 2.8 + gb.phase) * (2.5 + env.windBase * 0.14);
+          ctx.beginPath();
+          ctx.moveTo(gb.x, gb.y);
+          ctx.quadraticCurveTo(gb.x + bend * 0.5, gb.y - gb.h * 0.6, gb.x + bend, gb.y - gb.h);
+          ctx.stroke();
+          if (gb.hasFlower) {
+            ctx.fillStyle = gb.flowerCol;
+            ctx.beginPath();
+            ctx.arc(gb.x + bend, gb.y - gb.h, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+
+        world.leaves.forEach((lf) => {
+          ctx.save();
+          ctx.translate(lf.x, lf.y);
+          ctx.rotate(lf.spiralPhase);
+          ctx.fillStyle = env.leafPalette[lf.colorIdx % env.leafPalette.length];
+          ctx.beginPath();
+          ctx.ellipse(0, 0, lf.size, lf.size * 0.55, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        ctx.restore();
+
+        // Optional light rain overlay
+        if (env.weather === 'light_rain') {
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+          ctx.lineWidth = 1.3;
+          world.raindrops.forEach((rd) => {
+            ctx.beginPath();
+            ctx.moveTo(rd.x % vw, rd.y % vh);
+            ctx.lineTo((rd.x % vw) - 4, (rd.y % vh) + rd.len);
+            ctx.stroke();
+          });
+        }
+
+        ctx.restore();
+      }
+
+      /* =========================================================================
+       * 10. INTERACTION: PAN, ZOOM, CLICK PICKING, KEYBOARD, VISIBILITY PAUSE
+       * ========================================================================= */
+      function screenToWorld(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = clientX - rect.left;
+        const sy = clientY - rect.top;
+        const baseScale = Math.min(1.18, rect.height / WORLD.groundHeight);
+        const effScale = baseScale * cam.zoom;
+        const yOffset = rect.height - WORLD.groundHeight * effScale;
+        return {
+          x: sx / effScale + cam.x,
+          y: (sy - yOffset) / effScale,
+        };
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        cam.dragging = true;
+        cam.dragMoved = false;
+        cam.dragStartX = e.clientX;
+        cam.dragCamX = cam.x;
+        followHeroCar = false;
+        followHeroBtn.classList.remove('active');
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!cam.dragging) return;
+        const dx = e.clientX - cam.dragStartX;
+        if (Math.abs(dx) > 4) cam.dragMoved = true;
+        const rect = canvas.getBoundingClientRect();
+        const baseScale = Math.min(1.18, rect.height / WORLD.groundHeight);
+        const effScale = baseScale * cam.zoom;
+        const maxCam = Math.max(0, world.streetWidth - rect.width / effScale);
+        cam.x = Math.max(0, Math.min(maxCam, cam.dragCamX - dx / effScale));
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (!cam.dragging) return;
+        const wasClick = !cam.dragMoved;
+        cam.dragging = false;
+        if (!wasClick) return;
+
+        const pt = screenToWorld(e.clientX, e.clientY);
+        // Check chargers first (smaller targets)
+        const hitCharger = world.chargers.find(
+          (ch) => Math.abs(pt.x - ch.x) <= 18 && pt.y >= ch.y - 54 && pt.y <= ch.y + 6
+        );
+        if (hitCharger) {
+          selectedItem = { kind: 'charger', id: hitCharger.id };
+          renderHudPanels();
+          return;
+        }
+        // Check buildings
+        const hitBld = world.buildings.find(
+          (b) => pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.baseY - b.height && pt.y <= b.baseY
+        );
+        if (hitBld) {
+          selectedItem = { kind: 'building', id: hitBld.id };
+          renderHudPanels();
+        }
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.09 : 0.91;
+        cam.zoom = Math.max(0.65, Math.min(1.85, cam.zoom * factor));
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          keysPressed.add(e.key);
+          followHeroCar = false;
+          followHeroBtn.classList.remove('active');
+        }
+      });
+      window.addEventListener('keyup', (e) => keysPressed.delete(e.key));
+
+      // HUD Controls
+      playPauseBtn.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play';
+      });
+
+      document.querySelectorAll('.speed-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          speedMultiplier = Number(btn.dataset.speed);
+          document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+        });
+      });
+
+      followHeroBtn.addEventListener('click', () => {
+        followHeroCar = !followHeroCar;
+        followHeroBtn.classList.toggle('active', followHeroCar);
+      });
+
+      switchDatasetBtn.addEventListener('click', () => {
+        activeDatasetKey = activeDatasetKey === 'summer' ? 'autumn' : 'summer';
+        world = buildWorld(datasets[activeDatasetKey]);
+        simTimeSeconds = datasets[activeDatasetKey].initialHourIndex * 3600;
+        cam.x = 60;
+        selectedItem = { kind: 'building', id: world.buildings[0]?.id };
+        switchDatasetBtn.textContent = activeDatasetKey === 'summer' ? 'Switch Dataset (Jul)' : 'Switch Dataset (Oct)';
+        renderHudPanels();
+      });
+
+      nodeListEl.addEventListener('click', (e) => {
+        const row = e.target.closest('.node-row');
+        if (!row) return;
+        const id = row.dataset.nodeId;
+        const b = world.buildings.find((item) => item.id === id);
+        if (!b) return;
+        selectedItem = { kind: 'building', id: b.id };
+        followHeroCar = false;
+        followHeroBtn.classList.remove('active');
+        const rect = canvas.getBoundingClientRect();
+        const baseScale = Math.min(1.18, rect.height / WORLD.groundHeight);
+        const effScale = baseScale * cam.zoom;
+        const maxCam = Math.max(0, world.streetWidth - rect.width / effScale);
+        cam.x = Math.max(0, Math.min(maxCam, b.x + b.width / 2 - (rect.width / effScale) * 0.5));
+        renderHudPanels();
+      });
+
+      // Single rAF Loop with Fixed Timestep, Clamped dt, & Visibility Pause
+      const FIXED_DT = 1 / 60;
+      let lastTime = performance.now();
+      let stepAccum = 0;
+      let hudAccum = 0;
+      let tabHidden = document.hidden;
+
+      document.addEventListener('visibilitychange', () => {
+        tabHidden = document.hidden;
+        if (!tabHidden) {
+          lastTime = performance.now();
+        }
+      });
+
+      renderHudPanels();
+
+      function tick(now) {
+        requestAnimationFrame(tick);
+        if (tabHidden) return;
+
+        const rawDt = (now - lastTime) / 1000;
+        lastTime = now;
+        const clampedDt = Math.min(0.05, Math.max(0.001, rawDt));
+
+        // Keyboard arrow panning
+        if (keysPressed.has('ArrowLeft')) cam.x = Math.max(0, cam.x - 360 * clampedDt);
+        if (keysPressed.has('ArrowRight')) {
+          const rect = canvas.getBoundingClientRect();
+          const effScale = Math.min(1.18, rect.height / WORLD.groundHeight) * cam.zoom;
+          cam.x = Math.min(Math.max(0, world.streetWidth - rect.width / effScale), cam.x + 360 * clampedDt);
+        }
+
+        stepAccum += clampedDt;
+        while (stepAccum >= FIXED_DT) {
+          updateWorld(FIXED_DT);
+          stepAccum -= FIXED_DT;
+        }
+
+        renderScene();
+
+        hudAccum += clampedDt;
+        if (hudAccum >= 0.25) {
+          hudAccum = 0;
+          renderHudPanels();
+        }
+      }
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

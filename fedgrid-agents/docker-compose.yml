@@ -1,0 +1,74 @@
+services:
+  ledger-service:
+    build:
+      context: ./ledger-service
+      dockerfile: Dockerfile
+    container_name: fedgrid-ledger-service
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      LEDGER_STORAGE_PATH: "/data/ledger-chain.json"
+      LEDGER_VALIDATORS: "${LEDGER_VALIDATORS:-validator_grid_coordinator,validator_fl_aggregator,validator_audit_node,GENESIS_AUTHORITY}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}"
+    volumes:
+      - ledger_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: fedgrid-ml-service
+    depends_on:
+      ledger-service:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DB_PATH: "/data/fedgrid_ml.db"
+      SAMPLE_CSV_PATH: "/sample-data/sample_energy.csv"
+      LEDGER_SERVICE_URL: "http://ledger-service:8080"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-4-hydrogen}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}"
+    volumes:
+      - ml_data:/data
+      - ./sample-data:/sample-data:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_ML_API_URL: "${VITE_ML_API_URL:-http://localhost:8000}"
+        VITE_LEDGER_API_URL: "${VITE_LEDGER_API_URL:-http://localhost:8080}"
+    container_name: fedgrid-frontend
+    depends_on:
+      ml-service:
+        condition: service_healthy
+      ledger-service:
+        condition: service_healthy
+    ports:
+      - "5173:5173"
+
+volumes:
+  ledger_data:
+  ml_data:

@@ -1,0 +1,10 @@
+Casual Female by Quaternius, Ultimate Animated Character Pack
+Source: https://quaternius.com/packs/ultimatedanimatedcharacter.html
+GLB distribution: https://app.cinevva.com/guides/free-character-animations-rigging
+License: Creative Commons Zero (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Male Casual by Quaternius, Animated Men Pack
+License: CC0 1.0 Universal
+https://quaternius.com/packs/animatedmen.html
+https://huggingface.co/datasets/codepawl/quaternius-glb

@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+data/judge-demo-chain.json
+/data/research/
+/data/*.datasets/
+
+/data/**/*.sqlite*
+/data/**/*.json.backup-*/

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FedGrid" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/fedgrid_green</item>
+        <item name="colorPrimaryVariant">@color/fedgrid_green_dark</item>
+        <item name="android:statusBarColor">@color/fedgrid_green</item>
+        <item name="android:windowBackground">@color/fedgrid_canvas</item>
+    </style>
+</resources>

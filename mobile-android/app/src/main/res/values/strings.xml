@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FedGrid</string>
+    <string name="fedgrid_app_url">https://ais-pre-o4htl6p6z6pa3eiaoetokr-789834954760.asia-east1.run.app</string>
+    <string name="offline_title">No internet connection</string>
+    <string name="offline_message">Reconnect to Wi-Fi or mobile data to view live bays, reminders, and your EV charging passes.</string>
+    <string name="retry_button">Try Again</string>
+</resources>

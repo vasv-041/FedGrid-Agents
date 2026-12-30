@@ -1,0 +1,6 @@
+{
+  "name": "FedGrid Agents",
+  "description": "Agentic federated learning and blockchain platform for smart EV charging and energy coordination.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

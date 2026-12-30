@@ -1,0 +1,64 @@
+:root {
+  /* Core canvas & glass surfaces (60% neutral dark slate / 30% structural) */
+  --bg-canvas: #070b12;
+  --bg-surface: #0d1422;
+  --bg-surface-hover: #131c2e;
+  --bg-glass: rgba(13, 20, 34, 0.74);
+  --bg-glass-strong: rgba(10, 15, 26, 0.88);
+
+  /* Hairline borders */
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Text hierarchy (WCAG AA compliant on dark slate) */
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  /* 10% Accent budget */
+  --accent-green: #00e5a0;
+  --accent-green-dim: rgba(0, 229, 160, 0.14);
+  --accent-cyan: #22d3ee;
+  --accent-cyan-dim: rgba(34, 211, 238, 0.14);
+
+  /* Semantic state colors (always paired with explicit text/icon) */
+  --status-success: #00e5a0;
+  --status-warning: #f59e0b;
+  --status-danger: #f43f5e;
+  --status-danger-dim: rgba(244, 63, 94, 0.14);
+
+  /* Radii & Spacing */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --sidebar-width: 248px;
+  --topbar-height: 60px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 160ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

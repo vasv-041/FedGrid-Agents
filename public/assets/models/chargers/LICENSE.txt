@@ -1,0 +1,5 @@
+DC Fast Charger by vinish.dev
+Source: https://vinish.dev/free-3d-models/electric-cars-and-chargers
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The application positions and scales the original GLB and overlays the simulated charger readout.
