@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "total_stations": 4,
+  "total_bays": 36,
+  "stations": [
+    {
+      "id": "stn-greenview-apt",
+      "name": "Greenview Apartments — Wing B",
+      "category": "apartment",
+      "address": "Indiranagar 12th Main, Residential Block B",
+      "total_bays": 6,
+      "grid_capacity_kw": 44,
+      "max_bay_kw": 11,
+      "connector_types": [
+        "Type2",
+        "CCS2"
+      ],
+      "tariff_per_kwh": 8.5,
+      "open_hour": 0,
+      "close_hour": 24,
+      "status": "active",
+      "bays": [
+        {
+          "bay_id": "Bay 01",
+          "connector_type": "Type2",
+          "max_kw": 11
+        },
+        {
+          "bay_id": "Bay 02",
+          "connector_type": "CCS2",
+          "max_kw": 11
+        },
+        {
+          "bay_id": "Bay 03",
+          "connector_type": "Type2",
+          "max_kw": 11
+        },
+        {
+          "bay_id": "Bay 04",
+          "connector_type": "CCS2",
+          "max_kw": 11
+        },
+        {
+          "bay_id": "Bay 05",
+          "connector_type": "Type2",
+          "max_kw": 11
+        },
+        {
+          "bay_id": "Bay 06",
+          "connector_type": "CCS2",
+          "max_kw": 11
+        }
+      ]
+    },
+    {
+      "id": "stn-orion-mall",
+      "name": "Orion Central Mall — P2 EV Zone",
+      "category": "mall",
+      "address": "Brigade Gateway, Basement P2 Pillars D1–D10",
+      "total_bays": 10,
+      "grid_capacity_kw": 180,
+      "max_bay_kw": 60,
+      "connector_types": [
+        "CCS2",
+        "Type2"
+      ],
+      "tariff_per_kwh": 14,
+      "open_hour": 8,
+      "close_hour": 23,
+      "status": "active",
+      "bays": [
+        {
+          "bay_id": "Bay 01",
+          "connector_type": "CCS2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 02",
+          "connector_type": "Type2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 03",
+          "connector_type": "CCS2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 04",
+          "connector_type": "Type2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 05",
+          "connector_type": "CCS2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 06",
+          "connector_type": "Type2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 07",
+          "connector_type": "CCS2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 08",
+          "connector_type": "Type2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 09",
+          "connector_type": "CCS2",
+          "max_kw": 60
+        },
+        {
+          "bay_id": "Bay 10",
+          "connector_type": "Type2",
+          "max_kw": 60
+        }
+      ]
+    },
+    {
+      "id": "stn-techpark-ofc",
+      "name": "TechPark Offices — Tower A Deck",
+      "category": "office",
+      "address": "Outer Ring Road, Tower A Level 1",
+      "total_bays": 8,
+      "grid_capacity_kw": 120,
+      "max_bay_kw": 22,
+      "connector_types": [
+        "Type2",
+        "CCS2"
+      ],
+      "tariff_per_kwh": 10.5,
+      "open_hour": 6,
+      "close_hour": 22,
+      "status": "active",
+      "bays": [
+        {
+          "bay_id": "Bay 01",
+          "connector_type": "Type2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 02",
+          "connector_type": "CCS2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 03",
+          "connector_type": "Type2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 04",
+          "connector_type": "CCS2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 05",
+          "connector_type": "Type2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 06",
+          "connector_type": "CCS2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 07",
+          "connector_type": "Type2",
+          "max_kw": 22
+        },
+        {
+          "bay_id": "Bay 08",
+          "connector_type": "CCS2",
+          "max_kw": 22
+        }
+      ]
+    },
+    {
+      "id": "stn-nh44-hub",
+      "name": "NH-44 Highway Fast Hub",
+      "category": "public_hub",
+      "address": "Exit 14 Service Lane, Northbound Plaza",
+      "total_bays": 12,
+      "grid_capacity_kw": 480,
+      "max_bay_kw": 120,
+      "connector_types": [
+        "CCS2",
+        "CHAdeMO"
+      ],
+      "tariff_per_kwh": 16.5,
+      "open_hour": 0,
+      "close_hour": 24,
+      "status": "active",
+      "bays": [
+        {
+          "bay_id": "Bay 01",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 02",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 03",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 04",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 05",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 06",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 07",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 08",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 09",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 10",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 11",
+          "connector_type": "CCS2",
+          "max_kw": 120
+        },
+        {
+          "bay_id": "Bay 12",
+          "connector_type": "CHAdeMO",
+          "max_kw": 120
+        }
+      ]
+    }
+  ]
+}

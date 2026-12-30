@@ -1,0 +1,5 @@
+id,name,category,address,total_bays,grid_capacity_kw,max_bay_kw,connector_types,tariff_per_kwh,open_hour,close_hour,status
+stn-greenview-apt,"Greenview Apartments — Wing B",apartment,"Indiranagar 12th Main, Residential Block B",6,44,11,"Type2|CCS2",8.5,0,24,active
+stn-orion-mall,"Orion Central Mall — P2 EV Zone",mall,"Brigade Gateway, Basement P2 Pillars D1–D10",10,180,60,"CCS2|Type2",14,8,23,active
+stn-techpark-ofc,"TechPark Offices — Tower A Deck",office,"Outer Ring Road, Tower A Level 1",8,120,22,"Type2|CCS2",10.5,6,22,active
+stn-nh44-hub,"NH-44 Highway Fast Hub",public_hub,"Exit 14 Service Lane, Northbound Plaza",12,480,120,"CCS2|CHAdeMO",16.5,0,24,active

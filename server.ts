@@ -16,10 +16,17 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
-const SAMPLE_CSV_PATH = path.resolve(
+const PRIMARY_SAMPLE_CSV_PATH = path.resolve(
+  process.cwd(),
+  'public/datasets/sample_energy.csv'
+);
+const LEGACY_SAMPLE_CSV_PATH = path.resolve(
   process.cwd(),
   'fedgrid-agents/sample-data/sample_energy.csv'
 );
+const SAMPLE_CSV_PATH = fs.existsSync(PRIMARY_SAMPLE_CSV_PATH)
+  ? PRIMARY_SAMPLE_CSV_PATH
+  : LEGACY_SAMPLE_CSV_PATH;
 const LEDGER_PERSIST_PATH = path.resolve(process.env.LEDGER_PATH || 'data/ledger-chain.json');
 const DATASET_DIRECTORY = `${LEDGER_PERSIST_PATH}.datasets`;
 const DB_PATH = path.resolve(process.env.FEDGRID_DB_PATH || (process.env.LEDGER_PATH
@@ -1923,10 +1930,34 @@ async function startServer() {
   // Vite dev middleware or production static assets
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
+      plugins: hmrDisabled
+        ? [
+            {
+              name: 'disable-vite-ws-client',
+              enforce: 'post',
+              transform(code, id) {
+                if (id.includes('/vite/dist/client/client.mjs')) {
+                  return code
+                    .replace(
+                      'transport.connect(createHMRHandler(handleMessage));',
+                      '/* WebSocket disabled via DISABLE_HMR */'
+                    )
+                    .replace(
+                      'setupForwardConsoleHandler(transport, forwardConsole);',
+                      '/* console forwarding disabled via DISABLE_HMR */'
+                    );
+                }
+                return null;
+              },
+            },
+          ]
+        : [],
       server: {
         middlewareMode: true,
-        ws: process.env.DISABLE_HMR === 'true' ? false : { server },
+        hmr: hmrDisabled ? false : undefined,
+        ws: hmrDisabled ? false : { server },
       },
       appType: 'spa',
     });

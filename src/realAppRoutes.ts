@@ -505,6 +505,48 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
 
   // -------------------- Stations & Live Queues --------------------
 
+  app.get('/api/stations/dataset', (req, res) => {
+    const store = getStore();
+    const stations = store.listStations();
+    if (String(req.query.format || '').toLowerCase() === 'csv') {
+      const header = 'id,name,category,address,total_bays,grid_capacity_kw,max_bay_kw,connector_types,tariff_per_kwh,open_hour,close_hour,status';
+      const esc = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+      const lines = stations.map((s) =>
+        [
+          s.id,
+          esc(s.name),
+          s.category,
+          esc(s.address),
+          s.total_bays,
+          s.grid_capacity_kw,
+          s.max_bay_kw,
+          esc(s.connector_types.join('|')),
+          s.tariff_per_kwh,
+          s.open_hour,
+          s.close_hour,
+          s.status,
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="ev_stations.csv"');
+      return res.send([header, ...lines].join('\n') + '\n');
+    }
+    const enriched = stations.map((s) => ({
+      ...s,
+      bays: buildStationBayIds(s.total_bays).map((bayId, idx) => ({
+        bay_id: bayId,
+        connector_type: s.connector_types[idx % s.connector_types.length],
+        max_kw: s.max_bay_kw,
+      })),
+    }));
+    res.json({
+      version: 1,
+      total_stations: enriched.length,
+      total_bays: enriched.reduce((sum, s) => sum + s.total_bays, 0),
+      stations: enriched,
+    });
+  });
+
   app.get('/api/stations', (_req, res) => {
     const store = getStore();
     const stations = store.listStations();

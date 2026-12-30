@@ -438,6 +438,60 @@ export function createInitialSimulationState(startTimestamp = '', infrastructure
 }
 
 /**
+ * Produce ordered lifecycle persistence events for vehicles that start already
+ * inside the plaza (when `seedVehicles: true`) so SQLite session tracking never
+ * rejects subsequent tick updates with HTTP 409.
+ */
+export function buildSeedLifecycleEvents(simState, baseTimestamp = '') {
+  if (!simState?.runId || !Array.isArray(simState.vehicles)) return [];
+  const validIso = Number.isFinite(Date.parse(baseTimestamp))
+    ? new Date(Date.parse(baseTimestamp)).toISOString()
+    : new Date().toISOString();
+  const events = [];
+  for (const v of simState.vehicles) {
+    const base = {
+      runId: simState.runId,
+      sessionId: `${simState.runId}:${v.id}`,
+      vehicleId: v.id,
+      simulatedTimestamp: validIso,
+      policy: 'green_first',
+    };
+    events.push({
+      ...base,
+      type: 'VEHICLE_ARRIVED',
+      variant: v.variant,
+      deliveredKwh: 0,
+      powerKw: 0,
+    });
+    if (v.assignedBayId && v.assignedChargerId) {
+      const chg = simState.chargers?.find((c) => c.bayId === v.assignedBayId);
+      events.push({
+        ...base,
+        type: 'CHARGER_ASSIGNED',
+        chargerId: v.assignedChargerId,
+        bayId: v.assignedBayId,
+        ratedKw: chg?.ratedKw || 50,
+        deliveredKwh: 0,
+        powerKw: 0,
+      });
+    }
+    if (v.state === EV_STATES.CHARGING && v.assignedBayId && v.assignedChargerId) {
+      const chg = simState.chargers?.find((c) => c.bayId === v.assignedBayId);
+      events.push({
+        ...base,
+        type: 'CHARGING_SESSION_STARTED',
+        chargerId: v.assignedChargerId,
+        bayId: v.assignedBayId,
+        ratedKw: chg?.ratedKw || 50,
+        deliveredKwh: Number(v.deliveredKwh || 0),
+        powerKw: Number(Math.min(chg?.ratedKw || 50, v.maxAcceptKw || 50).toFixed(1)),
+      });
+    }
+  }
+  return events;
+}
+
+/**
  * Update a vehicle's user-selected scheduling parameters live and trigger recalculation.
  */
 export function updateVehicleSchedulingPreferences(simState, vehicleId, updates = {}) {

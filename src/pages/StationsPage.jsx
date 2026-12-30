@@ -34,6 +34,7 @@ export default function StationsPage() {
   const [activeStationId, setActiveStationId] = useState('');
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [rebalancing, setRebalancing] = useState(false);
 
   const [bookingOpen, setBookingOpen] = useState(false);
@@ -43,9 +44,12 @@ export default function StationsPage() {
     try {
       const list = await fetchStations();
       setStations(list);
+      setLoadError('');
       setActiveStationId((prev) => prev || list[0]?.id || '');
     } catch (err) {
-      addToast('error', 'Could not load stations', formatApiError(err));
+      const msg = formatApiError(err);
+      setLoadError(msg);
+      addToast('error', 'Could not load stations', msg);
     } finally {
       setLoading(false);
     }
@@ -166,6 +170,14 @@ export default function StationsPage() {
           {[1, 2].map((n) => (
             <div key={n} className="consumer-card consumer-card-skeleton" />
           ))}
+        </div>
+      ) : loadError && stations.length === 0 ? (
+        <div className="glass-panel empty-inline" role="alert">
+          <p style={{ fontWeight: 600 }}>Could not load EV stations</p>
+          <p className="panel-subtitle">{loadError}</p>
+          <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => { setLoading(true); loadStations(); }}>
+            Retry
+          </button>
         </div>
       ) : visibleStations.length === 0 ? (
         <div className="glass-panel empty-inline">

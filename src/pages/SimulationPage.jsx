@@ -46,6 +46,7 @@ import { CHARGING_BAYS } from '../scene/cityLayout';
 import NodeDetailPanel from '../components/NodeDetailPanel';
 import {
   applyCoordinationSchedule,
+  buildSeedLifecycleEvents,
   computeOperationalSummary,
   createInitialSimulationState,
   EV_STATES,
@@ -224,10 +225,35 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
     if (id && runId) queueChargingWrite(() => interruptChargingRun(id, runId), runId);
   }, [queueChargingWrite]);
 
+  const persistSeedEvents = useCallback((initialState, targetDatasetId, baseTs) => {
+    if (!targetDatasetId || !initialState?.runId) return;
+    const seedEvents = buildSeedLifecycleEvents(initialState, baseTs);
+    for (const ev of seedEvents) {
+      queueChargingWrite(() => recordChargingSessionEvent({
+        dataset_id: targetDatasetId,
+        run_id: ev.runId,
+        session_id: ev.sessionId,
+        event_type: ev.type,
+        vehicle_id: ev.vehicleId,
+        station_id: ev.bayId ? 'SYNTHETIC-PLAZA' : undefined,
+        charger_id: ev.chargerId,
+        bay_id: ev.bayId,
+        simulated_timestamp: ev.simulatedTimestamp,
+        delivered_kwh: ev.deliveredKwh,
+        power_kw: ev.powerKw,
+        policy: ev.policy,
+        rated_kw: ev.ratedKw,
+      }), ev.runId);
+    }
+  }, [queueChargingWrite]);
+
   const resetSimulationState = useCallback(() => {
     closeChargingRun(datasetId, simStateRef.current.runId);
     const initial = createInitialSimulationState(startTimestamp, infrastructure);
     simStateRef.current = initial;
+    if (environment?.initialized) {
+      persistSeedEvents(initial, datasetId, startTimestamp);
+    }
     setSimSnapshot({
       summary: computeOperationalSummary(initial, gridCapacityKw, 80, scenarioMode),
       vehicles: initial.vehicles.map((v) => ({ ...v })),
@@ -235,8 +261,9 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
     });
     setFrameIndex(0);
     setSelection(null);
+    setIsPlaying(true);
     appendActivity('info', 'Simulation Reset', 'EV plaza and charger states restored to initial window.');
-  }, [startTimestamp, infrastructure, gridCapacityKw, scenarioMode, appendActivity, closeChargingRun, datasetId]);
+  }, [startTimestamp, infrastructure, gridCapacityKw, scenarioMode, appendActivity, closeChargingRun, datasetId, environment?.initialized, persistSeedEvents]);
 
   useEffect(() => {
     const count = Math.min(8, sourceChargerCount || 4);
@@ -249,6 +276,7 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
   // Re-initialize deterministic EV plaza state when uploaded dataset changes
   useEffect(() => {
     const initial = createInitialSimulationState(startTimestamp, infrastructure);
+    const runId = initial.runId;
     simStateRef.current = initial;
     const nextMode = scenarioMode;
     setSimSnapshot({
@@ -271,6 +299,7 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
 
 
     if (environment?.initialized) {
+      persistSeedEvents(initial, datasetId, startTimestamp);
       refreshOperationalState();
       appendActivity(
         'info',
@@ -278,7 +307,7 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
         `${environment.nodes.length} site agents · ${initial.chargers.length} plaza bays initialized`
       );
     }
-    return () => closeChargingRun(datasetId, simStateRef.current?.runId);
+    return () => closeChargingRun(datasetId, runId);
   }, [
     environment?.initialized,
     datasetId,
@@ -289,6 +318,7 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
     refreshOperationalState,
     appendActivity,
     closeChargingRun,
+    persistSeedEvents,
   ]);
 
   useEffect(() => {
@@ -340,12 +370,15 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
 
   const handleSimEvent = useCallback(
     (ev) => {
+      const validTimestamp = Number.isFinite(Date.parse(ev.simulatedTimestamp))
+        ? new Date(Date.parse(ev.simulatedTimestamp)).toISOString()
+        : (Number.isFinite(Date.parse(startTimestamp)) ? new Date(Date.parse(startTimestamp)).toISOString() : new Date().toISOString());
       const payload = {
         dataset_id: datasetId, run_id: ev.runId, session_id: ev.sessionId,
         event_type: ev.type, vehicle_id: ev.vehicleId,
         station_id: ev.bayId ? 'SYNTHETIC-PLAZA' : undefined,
         charger_id: ev.chargerId, bay_id: ev.bayId,
-        negotiation_id: ev.negotiationId, simulated_timestamp: ev.simulatedTimestamp,
+        negotiation_id: ev.negotiationId, simulated_timestamp: validTimestamp,
         delivered_kwh: ev.deliveredKwh, power_kw: ev.powerKw, policy: ev.policy, rated_kw: ev.ratedKw,
       };
       if (ev.sessionId && ['VEHICLE_ARRIVED', 'CHARGER_ASSIGNED', 'CHARGING_SESSION_STARTED',
@@ -393,7 +426,7 @@ function EnergySimulation({ openHistory, onSceneReady, onSceneError }) {
         }, ev.runId);
       }
     },
-    [appendActivity, datasetId, queueChargingWrite]
+    [appendActivity, datasetId, queueChargingWrite, startTimestamp]
   );
 
   async function handleTriggerFlRound() {
