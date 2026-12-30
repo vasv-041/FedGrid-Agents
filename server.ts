@@ -12,6 +12,7 @@ import { aggregateFedAvg } from './src/fedAvg.ts';
 import { runAdaptiveScheduleCycle } from './src/scene/adaptiveChargingScheduler.js';
 import { registerRealAppRoutes } from './src/realAppRoutes.ts';
 import { registerMobileRoutes } from './src/mobileRoutes.ts';
+import { registerCloudRoutes } from './src/cloudRoutes.ts';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -1477,8 +1478,16 @@ async function startServer() {
   });
 
   // Real-time EV charging token & slot allocation app routes
-  registerRealAppRoutes(app, () => store);
+  registerRealAppRoutes(app, () => store, (type, payload) => {
+    try {
+      const block = appendBlock(type, payload, 'validator_grid_coordinator');
+      return block.hash;
+    } catch {
+      return null;
+    }
+  });
   registerMobileRoutes(app, () => store);
+  registerCloudRoutes(app);
 
   // Dataset & Environment
   app.get('/api/dataset/sample', (_req, res) => {

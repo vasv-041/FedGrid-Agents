@@ -5,11 +5,14 @@ import {
   cancelToken,
   checkInToken,
   completeTokenCharging,
+  confirmToken,
   fetchMyTokens,
   fetchStations,
   fetchStatsOverview,
   formatApiError,
+  pauseTokenCharging,
   requestSlotExtension,
+  resumeTokenCharging,
   startTokenCharging,
 } from '../api/appClient';
 import { useAuth } from '../context/AuthContext';
@@ -259,8 +262,11 @@ export default function DashboardPage() {
                 key={token.token_code}
                 token={token}
                 busyAction={busyAction}
+                onConfirm={(t) => runTokenAction(t, confirmToken, 'Booking confirmed')}
                 onCheckIn={(t) => runTokenAction(t, checkInToken, 'Checked in at bay')}
                 onStart={(t) => runTokenAction(t, startTokenCharging, 'Charging started')}
+                onPause={(t) => runTokenAction(t, pauseTokenCharging, 'Charging paused safely')}
+                onResume={(t) => runTokenAction(t, resumeTokenCharging, 'Charging resumed')}
                 onComplete={(t) =>
                   runTokenAction(
                     t,
@@ -430,11 +436,27 @@ export default function DashboardPage() {
         initialDate={bookingDate}
         onClose={() => setBookingOpen(false)}
         onCreated={(token) => {
-          addToast(
-            'success',
-            `Booking confirmed · ${token.token_code}`,
-            `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
-          );
+          const cont = token.contention_result;
+          const isPending = token.status === 'booking_pending';
+          if (cont?.contested) {
+            addToast(
+              cont.you_won ? 'success' : 'info',
+              cont.you_won
+                ? `Algorithm confirmed your slot · ${token.token_code}`
+                : `Queued as pending · ${token.token_code}`,
+              cont.decision_reason
+            );
+          } else {
+            addToast(
+              isPending ? 'info' : 'success',
+              isPending
+                ? `Pending request saved · ${token.token_code}`
+                : `Booking confirmed · ${token.token_code}`,
+              isPending
+                ? token.pending_reason || 'Eligible inside the 24-hour window if a compatible bay is free.'
+                : `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
+            );
+          }
           loadData();
         }}
       />

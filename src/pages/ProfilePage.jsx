@@ -4,7 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { fetchMyTokens, formatApiError, lookupToken } from '../api/appClient';
 import { CATEGORY_TEXT, STATUS_META, formatDateTimeShort } from '../components/TokenPassCard';
-import FirebaseSyncPanel from '../components/FirebaseSyncPanel';
+import CloudDatabasePanel from '../components/CloudDatabasePanel';
+import HabitPreferencesPanel from '../components/HabitPreferencesPanel';
 
 export default function ProfilePage() {
   const {
@@ -542,6 +543,8 @@ export default function ProfilePage() {
             )}
           </section>
 
+          <HabitPreferencesPanel />
+
           {/* My Bookings List (Amazon Orders style) */}
           <section className="glass-panel">
             <div className="panel-header" style={{ marginBottom: history.length ? 14 : 6 }}>
@@ -734,7 +737,7 @@ export default function ProfilePage() {
         </>
       )}
 
-      <FirebaseSyncPanel />
+      <CloudDatabasePanel />
     </div>
   );
 }

@@ -111,7 +111,15 @@ export async function lookupToken(idOrCode) {
 
 export async function requestToken(payload) {
   const { data } = await appClient.post('/tokens', payload);
+  if (data?.token && data?.contention_result) {
+    return { ...data.token, contention_result: data.contention_result };
+  }
   return data.token;
+}
+
+export async function updateStationPolicy(stationId, policy) {
+  const { data } = await appClient.put(`/stations/${encodeURIComponent(stationId)}/policy`, { policy });
+  return data;
 }
 
 export async function checkInToken(idOrCode) {
@@ -174,10 +182,82 @@ export async function respondToExtension(petitionId, decision, note = '') {
   return data;
 }
 
+export async function previewToken(payload) {
+  const { data } = await appClient.post('/tokens/preview', payload);
+  return data;
+}
+
+export async function confirmToken(idOrCode) {
+  const { data } = await appClient.post(`/tokens/${encodeURIComponent(idOrCode)}/confirm`);
+  return data.token;
+}
+
+export async function pauseTokenCharging(idOrCode, deliveredKwh) {
+  const { data } = await appClient.post(`/tokens/${encodeURIComponent(idOrCode)}/pause`, {
+    ...(deliveredKwh !== undefined ? { delivered_kwh: deliveredKwh } : {}),
+  });
+  return data.token;
+}
+
+export async function resumeTokenCharging(idOrCode) {
+  const { data } = await appClient.post(`/tokens/${encodeURIComponent(idOrCode)}/resume`);
+  return data.token;
+}
+
+export async function claimSkipDayReward(payload = {}) {
+  const { data } = await appClient.post('/skip-day', payload);
+  return data;
+}
+
+export async function fetchHabitProfile() {
+  const { data } = await appClient.get('/profile/habits');
+  return data;
+}
+
+export async function updateHabitProfile(payload) {
+  const { data } = await appClient.put('/profile/habits', payload);
+  return data;
+}
+
+export async function createTempPreference(payload) {
+  const { data } = await appClient.post('/profile/temp-preferences', payload);
+  return data;
+}
+
+export async function deleteTempPreference(id) {
+  const { data } = await appClient.delete(`/profile/temp-preferences/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function respondHabitPrompt(id, decision) {
+  const { data } = await appClient.post(`/profile/habit-prompts/${encodeURIComponent(id)}/respond`, {
+    decision,
+  });
+  return data;
+}
+
+export async function fetchStatsEvaluation() {
+  const { data } = await appClient.get('/stats/evaluation');
+  return data;
+}
+
+export async function fetchForecastingMetrics() {
+  const { data } = await appClient.get('/fl/metrics');
+  return data;
+}
+
+export async function fetchLedgerIntegrity() {
+  const { data } = await appClient.get('/ledger/verify');
+  return data;
+}
+
+export async function fetchResearchEnvironment() {
+  const { data } = await appClient.get('/environment');
+  return data;
+}
+
 // Mobile App & APK Info
 export async function fetchMobileInfo() {
   const { data } = await appClient.get('/mobile/info');
   return data;
 }
-
-

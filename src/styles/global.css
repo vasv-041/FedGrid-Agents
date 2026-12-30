@@ -4257,3 +4257,162 @@ textarea {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.firebase-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.firebase-meta-note {
+  margin-top: 10px;
+}
+
+.firebase-alert {
+  margin-top: 12px;
+}
+
+.firebase-explorer {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.firebase-explorer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.firebase-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.firebase-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 12px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.firebase-tab:hover {
+  color: var(--text-primary);
+}
+
+.firebase-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent, #0ea5e9);
+}
+
+.firebase-station-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.firebase-station-select select {
+  background: var(--bg-surface, rgba(255, 255, 255, 0.7));
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  padding: 5px 10px;
+}
+
+.firebase-explorer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.firebase-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.firebase-filter-btn {
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+}
+
+.firebase-filter-btn.active {
+  color: var(--text-primary);
+  border-color: var(--accent, #0ea5e9);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+.firebase-bays-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.firebase-bay-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.firebase-bay-item {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.firebase-bay-item strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.firebase-cap {
+  text-transform: capitalize;
+}
+
+.firebase-status-text {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.firebase-status-text.status-available {
+  color: #16a34a;
+}
+
+.firebase-status-text.status-booked {
+  color: #d97706;
+}
+
+.firebase-status-text.status-charging {
+  color: #0284c7;
+}
+
+.firebase-status-text.status-completed {
+  color: var(--text-muted);
+}
+

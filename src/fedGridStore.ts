@@ -17,7 +17,7 @@ export class FedGridStore {
     this.db = new DatabaseSync(filename);
     this.db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
     const version = Number(this.db.prepare('PRAGMA user_version').get()!.user_version);
-    if (version > 4) throw new Error('FedGrid database schema is newer than this application.');
+    if (version > 5) throw new Error('FedGrid database schema is newer than this application.');
     if (version < 1) this.transaction(() => this.db.exec(`
       CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE datasets (
@@ -311,6 +311,170 @@ export class FedGridStore {
       `);
       this.db.exec('PRAGMA user_version=4;');
     });
+    if (version < 5) {
+      this.db.exec('PRAGMA foreign_keys=OFF;');
+      try {
+        this.transaction(() => {
+          const userCols = new Set(
+            this.db.prepare('PRAGMA table_info(ev_users)').all().map((r) => String(r.name))
+          );
+          if (!userCols.has('bonus_points')) {
+            this.db.exec('ALTER TABLE ev_users ADD COLUMN bonus_points INTEGER NOT NULL DEFAULT 0;');
+          }
+
+          // Rebuild ev_tokens cleanly to allow 'booking_pending' and 'paused' statuses and add v5 columns
+          const existingCols = this.db
+            .prepare('PRAGMA table_info(ev_tokens)')
+            .all()
+            .map((r) => String(r.name));
+          const colSet = new Set(existingCols);
+          const sel = (name: string, fallback: string) => (colSet.has(name) ? name : `${fallback} AS ${name}`);
+
+          this.db.exec(`
+            CREATE TABLE ev_tokens_v5 (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              token_code TEXT NOT NULL UNIQUE,
+              user_id TEXT NOT NULL REFERENCES ev_users(id),
+              vehicle_id TEXT REFERENCES ev_vehicles(id) ON DELETE SET NULL,
+              station_id TEXT NOT NULL REFERENCES ev_stations(id),
+              station_name TEXT NOT NULL,
+              station_category TEXT NOT NULL,
+              vehicle_label TEXT NOT NULL,
+              plate_number TEXT NOT NULL DEFAULT '',
+              connector_type TEXT NOT NULL,
+              battery_capacity_kwh REAL NOT NULL,
+              max_accept_kw REAL NOT NULL,
+              current_soc_pct REAL NOT NULL,
+              min_required_soc_pct REAL NOT NULL,
+              target_soc_pct REAL NOT NULL DEFAULT 100,
+              energy_needed_kwh REAL NOT NULL,
+              min_energy_needed_kwh REAL NOT NULL,
+              situation TEXT NOT NULL,
+              trip_distance_km REAL NOT NULL DEFAULT 0,
+              user_priority TEXT NOT NULL,
+              departure_deadline TEXT NOT NULL,
+              requested_at TEXT NOT NULL,
+              slot_start TEXT,
+              slot_end TEXT,
+              assigned_bay TEXT,
+              allocated_kw REAL NOT NULL DEFAULT 0,
+              estimated_minutes INTEGER NOT NULL DEFAULT 0,
+              priority_score REAL NOT NULL DEFAULT 0,
+              priority_band INTEGER NOT NULL DEFAULT 0,
+              queue_position INTEGER,
+              priority_breakdown TEXT,
+              explanation TEXT NOT NULL DEFAULT '',
+              min_charge_warning TEXT,
+              fairness_boost REAL NOT NULL DEFAULT 0,
+              status TEXT NOT NULL CHECK(status IN ('booking_pending','scheduled','waiting','checked_in','charging','paused','completed','cancelled','expired')),
+              completed_kwh REAL,
+              completed_at TEXT,
+              updated_at TEXT NOT NULL,
+              ledger_hash TEXT,
+              slot_locked INTEGER NOT NULL DEFAULT 0 CHECK(slot_locked IN (0,1)),
+              requested_start TEXT,
+              requested_end TEXT,
+              penalty_amount REAL NOT NULL DEFAULT 0,
+              overstay_minutes INTEGER NOT NULL DEFAULT 0,
+              grace_period_min INTEGER NOT NULL DEFAULT 5,
+              extended_minutes INTEGER NOT NULL DEFAULT 0,
+              bonus_points_redeemed INTEGER NOT NULL DEFAULT 0,
+              skip_day_opt_in INTEGER NOT NULL DEFAULT 0 CHECK(skip_day_opt_in IN (0,1)),
+              power_level TEXT NOT NULL DEFAULT 'HIGH' CHECK(power_level IN ('HIGH','MEDIUM','LOW')),
+              estimated_cost_inr REAL NOT NULL DEFAULT 0,
+              readiness_status TEXT NOT NULL DEFAULT 'on_track',
+              confirm_after TEXT,
+              pending_reason TEXT,
+              evaluation_snapshot TEXT,
+              paused_kwh REAL NOT NULL DEFAULT 0
+            );
+          `);
+
+          this.db.exec(`
+            INSERT INTO ev_tokens_v5 (
+              id, token_code, user_id, vehicle_id, station_id, station_name, station_category,
+              vehicle_label, plate_number, connector_type, battery_capacity_kwh, max_accept_kw,
+              current_soc_pct, min_required_soc_pct, target_soc_pct, energy_needed_kwh, min_energy_needed_kwh,
+              situation, trip_distance_km, user_priority, departure_deadline, requested_at,
+              slot_start, slot_end, assigned_bay, allocated_kw, estimated_minutes,
+              priority_score, priority_band, queue_position, priority_breakdown, explanation,
+              min_charge_warning, fairness_boost, status, completed_kwh, completed_at, updated_at, ledger_hash,
+              slot_locked, requested_start, requested_end, penalty_amount, overstay_minutes, grace_period_min, extended_minutes
+            )
+            SELECT
+              id, token_code, user_id, vehicle_id, station_id, station_name, station_category,
+              vehicle_label, plate_number, connector_type, battery_capacity_kwh, max_accept_kw,
+              current_soc_pct, min_required_soc_pct, target_soc_pct, energy_needed_kwh, min_energy_needed_kwh,
+              situation, trip_distance_km, user_priority, departure_deadline, requested_at,
+              slot_start, slot_end, assigned_bay, allocated_kw, estimated_minutes,
+              priority_score, priority_band, queue_position, priority_breakdown, explanation,
+              min_charge_warning, fairness_boost, status, completed_kwh, completed_at, updated_at, ledger_hash,
+              ${sel('slot_locked', '0')}, ${sel('requested_start', 'NULL')}, ${sel('requested_end', 'NULL')},
+              ${sel('penalty_amount', '0')}, ${sel('overstay_minutes', '0')}, ${sel('grace_period_min', '5')}, ${sel('extended_minutes', '0')}
+            FROM ev_tokens;
+            DROP TABLE ev_tokens;
+            ALTER TABLE ev_tokens_v5 RENAME TO ev_tokens;
+            CREATE INDEX IF NOT EXISTS ev_tokens_by_station_status ON ev_tokens(station_id, status);
+            CREATE INDEX IF NOT EXISTS ev_tokens_by_user ON ev_tokens(user_id, requested_at DESC);
+            CREATE INDEX IF NOT EXISTS ev_tokens_by_bay_slot ON ev_tokens(station_id, assigned_bay, status);
+
+            CREATE TABLE IF NOT EXISTS ev_user_habits (
+              user_id TEXT PRIMARY KEY REFERENCES ev_users(id) ON DELETE CASCADE,
+              usual_charge_hour INTEGER,
+              usual_departure_hour INTEGER,
+              avg_kwh_per_km REAL NOT NULL DEFAULT 0.16,
+              avg_trip_km REAL NOT NULL DEFAULT 0,
+              avg_target_soc INTEGER NOT NULL DEFAULT 100,
+              sample_count INTEGER NOT NULL DEFAULT 0,
+              confirmed_notes TEXT NOT NULL DEFAULT '',
+              updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ev_temp_preferences (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id TEXT NOT NULL REFERENCES ev_users(id) ON DELETE CASCADE,
+              label TEXT NOT NULL,
+              target_soc_pct REAL,
+              min_soc_pct REAL,
+              preferred_start_hour INTEGER,
+              preferred_end_hour INTEGER,
+              expires_at TEXT NOT NULL,
+              active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ev_temp_prefs_by_user ON ev_temp_preferences(user_id, active, expires_at);
+
+            CREATE TABLE IF NOT EXISTS ev_habit_change_prompts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id TEXT NOT NULL REFERENCES ev_users(id) ON DELETE CASCADE,
+              detected_summary TEXT NOT NULL,
+              proposed_json TEXT NOT NULL,
+              expires_at TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','discarded')),
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ev_habit_prompts_by_user ON ev_habit_change_prompts(user_id, status);
+
+            CREATE TABLE IF NOT EXISTS ev_bonus_ledger (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id TEXT NOT NULL REFERENCES ev_users(id) ON DELETE CASCADE,
+              delta_points INTEGER NOT NULL,
+              kind TEXT NOT NULL CHECK(kind IN ('skip_day','redeem')),
+              reason TEXT NOT NULL,
+              dedupe_key TEXT UNIQUE,
+              token_code TEXT,
+              ledger_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ev_bonus_by_user ON ev_bonus_ledger(user_id, created_at DESC);
+
+            PRAGMA user_version=5;
+          `);
+        });
+      } finally {
+        this.db.exec('PRAGMA foreign_keys=ON;');
+      }
+    }
   }
 
   transaction<T>(work: () => T): T {
@@ -664,6 +828,15 @@ export class FedGridStore {
       overstay_minutes: Number(row.overstay_minutes || 0),
       grace_period_min: Number(row.grace_period_min ?? 5),
       extended_minutes: Number(row.extended_minutes || 0),
+      bonus_points_redeemed: Number(row.bonus_points_redeemed || 0),
+      skip_day_opt_in: Number(row.skip_day_opt_in || 0),
+      power_level: (row.power_level === 'LOW' || row.power_level === 'MEDIUM' ? row.power_level : 'HIGH') as 'HIGH' | 'MEDIUM' | 'LOW',
+      estimated_cost_inr: Number(row.estimated_cost_inr || 0),
+      readiness_status: String(row.readiness_status || 'on_track'),
+      confirm_after: row.confirm_after ? String(row.confirm_after) : null,
+      pending_reason: row.pending_reason ? String(row.pending_reason) : null,
+      evaluation_snapshot: row.evaluation_snapshot ? decode(row.evaluation_snapshot) : null,
+      paused_kwh: Number(row.paused_kwh || 0),
     };
   }
 
@@ -722,6 +895,11 @@ export class FedGridStore {
         min_charge_warning=?,
         fairness_boost=?,
         status=?,
+        power_level=?,
+        estimated_cost_inr=?,
+        readiness_status=?,
+        confirm_after=?,
+        pending_reason=?,
         updated_at=?
       WHERE id=?
     `);
@@ -742,6 +920,11 @@ export class FedGridStore {
         u.min_charge_warning,
         u.fairness_boost,
         u.status,
+        u.power_level,
+        u.estimated_cost_inr,
+        u.readiness_status,
+        u.confirm_after,
+        u.pending_reason,
         nowIso,
         u.id
       );
@@ -769,6 +952,122 @@ export class FedGridStore {
         default_min_soc: Number(row.default_min_soc),
         is_primary: Boolean(row.is_primary),
         created_at: String(row.created_at),
+      }));
+  }
+
+  getUserBonusPoints(userId: string): number {
+    const row = this.db.prepare('SELECT bonus_points FROM ev_users WHERE id=?').get(userId);
+    return Number(row?.bonus_points ?? 0);
+  }
+
+  listBonusLedger(userId: string, limit = 25) {
+    return this.db
+      .prepare('SELECT * FROM ev_bonus_ledger WHERE user_id=? ORDER BY created_at DESC, id DESC LIMIT ?')
+      .all(userId, limit)
+      .map((r) => ({
+        id: Number(r.id),
+        delta_points: Number(r.delta_points),
+        kind: String(r.kind),
+        reason: String(r.reason),
+        token_code: r.token_code ? String(r.token_code) : null,
+        ledger_hash: String(r.ledger_hash),
+        created_at: String(r.created_at),
+      }));
+  }
+
+  getUserHabit(userId: string) {
+    const r = this.db.prepare('SELECT * FROM ev_user_habits WHERE user_id=?').get(userId);
+    if (!r) return null;
+    return {
+      user_id: String(r.user_id),
+      usual_charge_hour: r.usual_charge_hour !== null && r.usual_charge_hour !== undefined ? Number(r.usual_charge_hour) : null,
+      usual_departure_hour: r.usual_departure_hour !== null && r.usual_departure_hour !== undefined ? Number(r.usual_departure_hour) : null,
+      avg_kwh_per_km: Number(r.avg_kwh_per_km),
+      avg_trip_km: Number(r.avg_trip_km),
+      avg_target_soc: Number(r.avg_target_soc),
+      sample_count: Number(r.sample_count),
+      confirmed_notes: String(r.confirmed_notes || ''),
+      updated_at: String(r.updated_at),
+    };
+  }
+
+  upsertUserHabit(habit: {
+    user_id: string;
+    usual_charge_hour: number | null;
+    usual_departure_hour: number | null;
+    avg_kwh_per_km: number;
+    avg_trip_km: number;
+    avg_target_soc: number;
+    sample_count: number;
+    confirmed_notes: string;
+    updated_at: string;
+  }) {
+    this.db
+      .prepare(
+        `INSERT INTO ev_user_habits
+          (user_id, usual_charge_hour, usual_departure_hour, avg_kwh_per_km, avg_trip_km, avg_target_soc, sample_count, confirmed_notes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           usual_charge_hour=excluded.usual_charge_hour,
+           usual_departure_hour=excluded.usual_departure_hour,
+           avg_kwh_per_km=excluded.avg_kwh_per_km,
+           avg_trip_km=excluded.avg_trip_km,
+           avg_target_soc=excluded.avg_target_soc,
+           sample_count=excluded.sample_count,
+           confirmed_notes=excluded.confirmed_notes,
+           updated_at=excluded.updated_at`
+      )
+      .run(
+        habit.user_id,
+        habit.usual_charge_hour,
+        habit.usual_departure_hour,
+        habit.avg_kwh_per_km,
+        habit.avg_trip_km,
+        habit.avg_target_soc,
+        habit.sample_count,
+        habit.confirmed_notes,
+        habit.updated_at
+      );
+  }
+
+  listActiveTempPreferences(userId: string, nowIso = new Date().toISOString()) {
+    // Auto-expire past end date
+    this.db
+      .prepare('UPDATE ev_temp_preferences SET active=0 WHERE user_id=? AND active=1 AND expires_at<=?')
+      .run(userId, nowIso);
+    return this.db
+      .prepare('SELECT * FROM ev_temp_preferences WHERE user_id=? AND active=1 ORDER BY expires_at ASC')
+      .all(userId)
+      .map((r) => ({
+        id: Number(r.id),
+        user_id: String(r.user_id),
+        label: String(r.label),
+        target_soc_pct: r.target_soc_pct !== null && r.target_soc_pct !== undefined ? Number(r.target_soc_pct) : null,
+        min_soc_pct: r.min_soc_pct !== null && r.min_soc_pct !== undefined ? Number(r.min_soc_pct) : null,
+        preferred_start_hour: r.preferred_start_hour !== null && r.preferred_start_hour !== undefined ? Number(r.preferred_start_hour) : null,
+        preferred_end_hour: r.preferred_end_hour !== null && r.preferred_end_hour !== undefined ? Number(r.preferred_end_hour) : null,
+        expires_at: String(r.expires_at),
+        active: Number(r.active),
+        created_at: String(r.created_at),
+      }));
+  }
+
+  listPendingHabitPrompts(userId: string, nowIso = new Date().toISOString()) {
+    // Auto-discard prompts whose 48h response window has expired without erasing learned profile
+    this.db
+      .prepare("UPDATE ev_habit_change_prompts SET status='discarded' WHERE user_id=? AND status='pending' AND expires_at<=?")
+      .run(userId, nowIso);
+    return this.db
+      .prepare("SELECT * FROM ev_habit_change_prompts WHERE user_id=? AND status='pending' ORDER BY created_at DESC")
+      .all(userId)
+      .map((r) => ({
+        id: Number(r.id),
+        user_id: String(r.user_id),
+        detected_summary: String(r.detected_summary),
+        proposed_json: decode(r.proposed_json),
+        expires_at: String(r.expires_at),
+        status: String(r.status),
+        created_at: String(r.created_at),
       }));
   }
 }

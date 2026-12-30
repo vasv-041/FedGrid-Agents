@@ -290,6 +290,7 @@ export function evaluateVehiclePriority(vehicle, context = {}) {
       deadlineUrgency: roundTo(deadlineUrgencyScore, 2),
       tripAndEvent: roundTo(tripAndEventScore, 2),
       fairnessAging: roundTo(fairnessAgingScore, 2),
+      bonusPointsBoost: 0,
     },
   };
 }

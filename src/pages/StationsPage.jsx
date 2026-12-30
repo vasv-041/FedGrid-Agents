@@ -5,6 +5,7 @@ import {
   fetchStations,
   formatApiError,
   rebalanceStationQueue,
+  updateStationPolicy,
 } from '../api/appClient';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
@@ -24,6 +25,12 @@ const CATEGORY_FILTERS = [
   { key: 'public_hub', label: 'Highway Hub' },
 ];
 
+const POLICY_OPTIONS = [
+  { key: 'cost_first', label: 'Cost First' },
+  { key: 'green_first', label: 'Green First' },
+  { key: 'battery_preserving', label: 'Battery Preserving' },
+];
+
 export default function StationsPage() {
   const { isAuthenticated } = useAuth();
   const { addToast } = useApp();
@@ -36,6 +43,7 @@ export default function StationsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [rebalancing, setRebalancing] = useState(false);
+  const [updatingPolicy, setUpdatingPolicy] = useState(false);
 
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookingBay, setBookingBay] = useState('');
@@ -95,6 +103,28 @@ export default function StationsPage() {
       addToast('error', 'Could not refresh queue', formatApiError(err));
     } finally {
       setRebalancing(false);
+    }
+  };
+
+  const handlePolicyChange = async (policyKey) => {
+    if (!activeStationId || updatingPolicy) return;
+    setUpdatingPolicy(true);
+    try {
+      const res = await updateStationPolicy(activeStationId, policyKey);
+      const label = POLICY_OPTIONS.find((p) => p.key === policyKey)?.label || policyKey;
+      addToast(
+        'success',
+        `Policy set to ${label}`,
+        res.ledger_hash
+          ? `Queue rebalanced · Audit #${String(res.ledger_hash).slice(0, 10)}`
+          : 'Queue rebalanced using the new policy.'
+      );
+      await loadStations();
+      await loadDetail(activeStationId);
+    } catch (err) {
+      addToast('error', 'Could not update policy', formatApiError(err));
+    } finally {
+      setUpdatingPolicy(false);
     }
   };
 
@@ -249,11 +279,11 @@ export default function StationsPage() {
 
       {detail?.station && (
         <section className="glass-panel bay-board-panel">
-          <div className="section-head" style={{ marginBottom: 16 }}>
+          <div className="section-head" style={{ marginBottom: 12 }}>
             <div>
-              <h2 className="section-title">{detail.station.name} — tap a bay to book</h2>
+              <h2 className="section-title">{detail.station.name} — tap a bay to book or queue</h2>
               <p className="panel-subtitle">
-                Green bays are open right now. Blue or filled bays already have an active booking.
+                Free bays confirm immediately. Picking an already-queued bay runs the active policy algorithm to confirm the higher-priority EV.
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -262,7 +292,7 @@ export default function StationsPage() {
                   <span className="bay-swatch free" /> Free
                 </span>
                 <span className="bay-legend-item">
-                  <span className="bay-swatch booked" /> In use / booked
+                  <span className="bay-swatch booked" /> In use / queued
                 </span>
               </span>
               {isAuthenticated && (
@@ -277,6 +307,30 @@ export default function StationsPage() {
                 </button>
               )}
             </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+            <div className="segmented-bar" role="tablist" aria-label="Station scheduling policy">
+              {POLICY_OPTIONS.map((p) => {
+                const active = (detail.station.allocation_policy || 'green_first') === p.key;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={updatingPolicy}
+                    className={`segmented-btn ${active ? 'active' : ''}`}
+                    onClick={() => handlePolicyChange(p.key)}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+              Active station policy drives charging speed, cost, and tie-breaking.
+            </span>
           </div>
 
           <div className="seat-map-grid seat-map-large">
@@ -339,8 +393,14 @@ export default function StationsPage() {
                         <div className="sq-sub">
                           {t.vehicle_label}
                           {t.plate_number ? ` (${t.plate_number})` : ''} ·{' '}
-                          {SITUATION_TEXT[t.situation] || t.situation}
+                          {SITUATION_TEXT[t.situation] || t.situation} ·{' '}
+                          <span className="tabular">{Math.round(t.priority_score || 0)} pts</span>
                         </div>
+                        {t.explanation && (
+                          <div className="sq-sub" style={{ fontSize: 11.5, marginTop: 2 }}>
+                            {t.explanation}
+                          </div>
+                        )}
                       </div>
                       <div className="sq-right tabular">
                         <div className="sq-time">
@@ -364,11 +424,27 @@ export default function StationsPage() {
         initialBay={bookingBay}
         onClose={() => setBookingOpen(false)}
         onCreated={(token) => {
-          addToast(
-            'success',
-            `Booking confirmed · ${token.token_code}`,
-            `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
-          );
+          const cont = token.contention_result;
+          const isPending = token.status === 'booking_pending';
+          if (cont?.contested) {
+            addToast(
+              cont.you_won ? 'success' : 'info',
+              cont.you_won
+                ? `Algorithm confirmed your slot · ${token.token_code}`
+                : `Queued as pending · ${token.token_code}`,
+              cont.decision_reason
+            );
+          } else {
+            addToast(
+              isPending ? 'info' : 'success',
+              isPending
+                ? `Pending request saved · ${token.token_code}`
+                : `Booking confirmed · ${token.token_code}`,
+              isPending
+                ? token.pending_reason || 'Eligible inside the 24-hour window if a compatible bay is free.'
+                : `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
+            );
+          }
           setActiveStationId(token.station_id);
           loadStations();
           loadDetail(token.station_id);

@@ -3,16 +3,34 @@ import type { Express, Request, Response } from 'express';
 import type { FedGridStore } from './fedGridStore.ts';
 import {
   ACTIVE_TOKEN_STATUSES,
+  CONFIRMED_ACTIVE_STATUSES,
   CATEGORY_SHORT_CODE,
   buildStationBayIds,
+  compareCompetingTokens,
   computeStationTokenSchedule,
+  defaultStationPolicy,
   findOverlappingBooking,
   isTimeRangeOverlapping,
+  type AllocationPolicy,
   type StationCategory,
   type TokenRecord,
   type TokenSituation,
   type UserPriority,
 } from './tokenScheduler.ts';
+import {
+  HABIT_PROMPT_WINDOW_MS,
+  MAX_BONUS_REDEEM_PER_BOOKING,
+  buildPrivacySafeAuditHash,
+  clampRedeemedBonusPoints,
+  computeLearnedHabitsFromTokens,
+  computeMinimumChargeEstimate,
+  detectHabitDrift,
+  estimateSkipDayReward,
+  evaluateCancellationRule,
+  evaluateConfirmationGate,
+  evaluateSchedulerBaselines,
+  selectGridPowerLevel,
+} from './bookingEngine.ts';
 
 const VALID_CATEGORIES = new Set<StationCategory>(['apartment', 'mall', 'office', 'public_hub']);
 const VALID_CONNECTORS = new Set(['CCS2', 'Type2', 'CHAdeMO']);
@@ -43,6 +61,7 @@ interface AuthUser {
   default_station_category: StationCategory;
   notify_before_start_min: number;
   notify_before_end_min: number;
+  bonus_points: number;
   created_at: string;
 }
 
@@ -90,6 +109,7 @@ function sanitizeUser(row: any): AuthUser {
       : 'mall') as StationCategory,
     notify_before_start_min: ALLOWED_START_REMINDERS.has(startMin) ? startMin : 10,
     notify_before_end_min: ALLOWED_END_REMINDERS.has(endMin) ? endMin : 5,
+    bonus_points: Number(row.bonus_points ?? 0),
     created_at: String(row.created_at),
   };
 }
@@ -132,11 +152,27 @@ function formatPublicToken(token: TokenRecord, viewerUserId: string | null, view
     updated_at: token.updated_at,
     ledger_hash: token.ledger_hash,
     slot_locked: Number(token.slot_locked || 0),
+    power_level: token.power_level || 'HIGH',
+    estimated_cost_inr: token.estimated_cost_inr || 0,
+    readiness_status: token.readiness_status || 'on_track',
+    confirm_after: token.confirm_after || null,
+    pending_reason: token.pending_reason || null,
     is_mine: false,
   };
 }
 
-export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore) {
+export type LedgerEventCallback = (
+  type: 'ENERGY_TRANSACTION' | 'MODEL_UPDATE' | 'NEGOTIATION_DECISION' | 'SCHEDULE_APPROVED',
+  payload: Record<string, unknown>
+) => string | null;
+
+const VALID_POLICIES = new Set<AllocationPolicy>(['cost_first', 'green_first', 'battery_preserving']);
+
+export function registerRealAppRoutes(
+  app: Express,
+  getStore: () => FedGridStore,
+  onLedgerEvent?: LedgerEventCallback
+) {
   // Real-time Server-Sent Events subscribers
   const sseClients = new Set<Response>();
 
@@ -190,11 +226,29 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     return rawToken;
   }
 
+  function getStationPolicy(store: FedGridStore, station: { id: string; category: StationCategory }): AllocationPolicy {
+    const row = store.db
+      .prepare('SELECT value FROM store_meta WHERE key=?')
+      .get(`station_policy:${station.id}`);
+    const val = row ? String(row.value) : '';
+    if (VALID_POLICIES.has(val as AllocationPolicy)) return val as AllocationPolicy;
+    return defaultStationPolicy(station.category);
+  }
+
+  function setStationPolicy(store: FedGridStore, stationId: string, policy: AllocationPolicy) {
+    store.db
+      .prepare(
+        'INSERT INTO store_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+      )
+      .run(`station_policy:${stationId}`, policy);
+  }
+
   function rebalanceStation(store: FedGridStore, stationId: string) {
     const station = store.getStation(stationId);
     if (!station) return [];
+    const policy = getStationPolicy(store, station);
     const activeTokens = store.getActiveTokensForStation(stationId);
-    const updates = computeStationTokenSchedule(station, activeTokens, Date.now());
+    const updates = computeStationTokenSchedule(station, activeTokens, Date.now(), policy);
     if (updates.length > 0) {
       store.applyScheduleUpdates(updates);
     }
@@ -582,6 +636,7 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
 
       return {
         ...s,
+        allocation_policy: getStationPolicy(store, s),
         occupied_bays: occupiedBays,
         available_bays: Math.max(0, s.total_bays - occupiedBays),
         active_load_kw: activeLoadKw,
@@ -590,6 +645,7 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
         checked_in_count: checkedIn.length,
         scheduled_count: scheduled.length,
         waiting_count: waiting.length,
+        pending_count: list.filter((t) => t.status === 'booking_pending').length,
         active_tokens_count: list.length,
         next_open_minutes: estWaitMinutes,
         warnings_count: list.filter((t) => Boolean(t.min_charge_warning)).length,
@@ -605,10 +661,11 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     const station = store.getStation(req.params.id);
     if (!station) return res.status(404).json({ message: 'Station not found.' });
 
-    const active = store.getActiveTokensForStation(station.id);
+    const active = store.transaction(() => rebalanceStation(store, station.id));
     const bayMap = new Map<string, TokenRecord>();
     for (const t of active) {
-      if ((t.status === 'charging' || t.status === 'checked_in') && t.assigned_bay) {
+      if (t.status === 'booking_pending') continue;
+      if ((t.status === 'charging' || t.status === 'checked_in' || t.status === 'paused') && t.assigned_bay) {
         bayMap.set(t.assigned_bay, t);
       } else if (t.status === 'scheduled' && t.assigned_bay && !bayMap.has(t.assigned_bay)) {
         bayMap.set(t.assigned_bay, t);
@@ -627,7 +684,9 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
             ? 'charging'
             : holder.status === 'checked_in'
               ? 'checked_in'
-              : 'reserved'
+              : holder.status === 'paused'
+                ? 'paused'
+                : 'reserved'
           : 'available',
         token_code: holder?.token_code || null,
         allocated_kw: holder?.allocated_kw || 0,
@@ -638,9 +697,37 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     });
 
     res.json({
-      station,
+      station: { ...station, allocation_policy: getStationPolicy(store, station) },
       bays,
       queue: active.map((t) => formatPublicToken(t, viewer?.id ?? null, viewer?.role ?? null)),
+    });
+  });
+
+  app.put('/api/stations/:id/policy', (req, res) => {
+    const store = getStore();
+    const station = store.getStation(req.params.id);
+    if (!station) return res.status(404).json({ message: 'Station not found.' });
+    const policyRaw = String(req.body?.policy || '') as AllocationPolicy;
+    if (!VALID_POLICIES.has(policyRaw)) {
+      return res.status(422).json({ message: 'Policy must be cost_first, green_first, or battery_preserving.' });
+    }
+    const updated = store.transaction(() => {
+      setStationPolicy(store, station.id, policyRaw);
+      return rebalanceStation(store, station.id);
+    });
+    const ledgerHash = onLedgerEvent?.('SCHEDULE_APPROVED', {
+      event: 'STATION_POLICY_UPDATED',
+      station_id: station.id,
+      policy: policyRaw,
+      active_tokens: updated.length,
+      updated_at: new Date().toISOString(),
+    }) ?? null;
+    broadcastUpdate('queue_updated', { station_id: station.id, policy: policyRaw, action: 'policy_changed' });
+    res.json({
+      station: { ...station, allocation_policy: policyRaw },
+      policy: policyRaw,
+      ledger_hash: ledgerHash,
+      active_tokens: updated.length,
     });
   });
 
@@ -735,6 +822,13 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     const user = requireAuth(req, res);
     if (!user) return;
     const store = getStore();
+    // Auto-check 24h pending queue promotion for user's stations
+    const userStationIds = [...new Set(store.getTokensByUser(user.id).filter((t) => t.status === 'booking_pending').map((t) => t.station_id))];
+    if (userStationIds.length > 0) {
+      store.transaction(() => {
+        for (const sid of userStationIds) rebalanceStation(store, sid);
+      });
+    }
     syncUserNotificationsAndPenalties(store, user);
     const tokens = store.getTokensByUser(user.id).map((t) => ({ ...t, is_mine: true }));
     res.json({
@@ -749,6 +843,136 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     const token = store.getTokenByIdOrCode(req.params.idOrCode);
     if (!token) return res.status(404).json({ message: 'Token not found.' });
     res.json({ token: formatPublicToken(token, viewer?.id ?? null, viewer?.role ?? null) });
+  });
+
+  app.post('/api/tokens/preview', (req, res) => {
+    const user = getViewer(req);
+    const store = getStore();
+    const body = req.body || {};
+    const station = store.getStation(String(body.station_id || ''));
+    if (!station) return res.status(404).json({ message: 'Selected charging station was not found.' });
+
+    const nowMs = Date.now();
+    const batteryCapacityKwh = clamp(Number(body.battery_capacity_kwh ?? 60) || 60, 5, 250);
+    const maxAcceptKw = clamp(Number(body.max_accept_kw ?? 60) || 60, 1, 350);
+    const currentSocPct = clamp(Number(body.current_soc_pct ?? 30) || 30, 0, 99);
+    const targetSocPct =
+      body.target_soc_pct !== undefined && body.target_soc_pct !== null && body.target_soc_pct !== ''
+        ? clamp(Number(body.target_soc_pct), currentSocPct + 1, 100)
+        : 100;
+    const requestedMinSoc =
+      body.min_required_soc_pct !== undefined && body.min_required_soc_pct !== null && body.min_required_soc_pct !== ''
+        ? clamp(Number(body.min_required_soc_pct), 0, targetSocPct)
+        : undefined;
+    const situationRaw = String(body.situation || 'regular') as TokenSituation;
+    const situation: TokenSituation = VALID_SITUATIONS.has(situationRaw) ? situationRaw : 'regular';
+    const tripDistanceKm = clamp(Number(body.trip_distance_km ?? 0) || 0, 0, 2000);
+    const rawSlotStart = typeof body.slot_start === 'string' && body.slot_start.trim() ? body.slot_start.trim() : '';
+    const rawSlotEnd = typeof body.slot_end === 'string' && body.slot_end.trim() ? body.slot_end.trim() : '';
+    const rawBay = typeof body.assigned_bay === 'string' && body.assigned_bay.trim() ? body.assigned_bay.trim() : '';
+
+    const slotStartMs = rawSlotStart && Number.isFinite(Date.parse(rawSlotStart)) ? Date.parse(rawSlotStart) : nowMs + 5 * 60_000;
+    const slotEndMs =
+      rawSlotEnd && Number.isFinite(Date.parse(rawSlotEnd)) && Date.parse(rawSlotEnd) > slotStartMs
+        ? Date.parse(rawSlotEnd)
+        : slotStartMs + 60 * 60_000;
+    const availMin = Math.max(15, Math.round((slotEndMs - slotStartMs) / 60_000));
+
+    const activeAtStation = store.getActiveTokensForStation(station.id);
+    const activeLoadKw = activeAtStation
+      .filter((t) => t.status === 'charging')
+      .reduce((s, t) => s + t.allocated_kw, 0);
+    const grid = selectGridPowerLevel({ station, activeLoadKw, vehicleMaxAcceptKw: maxAcceptKw });
+
+    const habit = user ? store.getUserHabit(user.id) : null;
+    const activeTempPrefs = user ? store.listActiveTempPreferences(user.id) : [];
+    const minEval = computeMinimumChargeEstimate({
+      batteryCapacityKwh,
+      currentSocPct,
+      targetSocPct,
+      requestedMinSocPct: requestedMinSoc,
+      tripDistanceKm,
+      situation,
+      availableMinutes: availMin,
+      safeKw: grid.safeKw,
+      habit,
+    });
+
+    const energyNeededKwh = Number(((batteryCapacityKwh * (targetSocPct - currentSocPct)) / 100).toFixed(2));
+    const estMinutes = Math.max(10, Math.ceil((energyNeededKwh / (Math.max(1, grid.safeKw) * 0.92)) * 60));
+    const estCostInr = Number((energyNeededKwh * grid.dynamicTariff).toFixed(2));
+
+    const validBays = buildStationBayIds(station.total_bays);
+    const activePolicy = getStationPolicy(store, station);
+    const overlapping = rawBay
+      ? findOverlappingBooking(activeAtStation, rawBay, slotStartMs, slotEndMs)
+      : null;
+    const hasFreeCompatibleBay = rawBay
+      ? !overlapping
+      : validBays.some((b) => !findOverlappingBooking(activeAtStation, b, slotStartMs, slotEndMs));
+    const isPhysicallyLocked = Boolean(
+      overlapping && ['charging', 'checked_in', 'paused'].includes(overlapping.status)
+    );
+    const hasCompetingPending = activeAtStation.some(
+      (t) => t.status === 'booking_pending' && Date.parse(t.requested_start || t.slot_start || '') <= slotStartMs
+    );
+    const gate = evaluateConfirmationGate(slotStartMs, nowMs, hasFreeCompatibleBay, hasCompetingPending);
+    const canContend = Boolean(overlapping && !isPhysicallyLocked && slotStartMs - nowMs <= 24 * 3_600_000);
+
+    const availBonus = user ? store.getUserBonusPoints(user.id) : 0;
+    const requestedRedeem = Number(body.redeem_bonus_points ?? 0);
+    const bonusEval = clampRedeemedBonusPoints(requestedRedeem, availBonus);
+    const skipDay = estimateSkipDayReward({
+      stationUtilizationPct: grid.utilizationPct,
+      deferredKwh: energyNeededKwh,
+      tariffPerKwh: station.tariff_per_kwh,
+    });
+
+    const readiness = minEval.shortfallWarning
+      ? 'at_risk'
+      : !gate.canConfirm
+        ? 'pending_24h'
+        : estMinutes <= availMin
+          ? 'ready'
+          : 'tight';
+
+    res.json({
+      allocation_policy: activePolicy,
+      target_soc_pct: targetSocPct,
+      energy_needed_kwh: energyNeededKwh,
+      estimated_minutes: estMinutes,
+      available_minutes: availMin,
+      estimated_cost_inr: estCostInr,
+      dynamic_tariff_per_kwh: grid.dynamicTariff,
+      power_level: grid.powerLevel,
+      safe_kw: grid.safeKw,
+      grid_utilization_pct: grid.utilizationPct,
+      headroom_kw: grid.headroomKw,
+      min_charge: minEval,
+      readiness_status: readiness,
+      confirmation_gate: gate,
+      contention_preview: overlapping
+        ? {
+            contested: true,
+            bay_id: rawBay || overlapping.assigned_bay,
+            existing_token_code: overlapping.token_code,
+            existing_status: overlapping.status,
+            existing_priority_score: overlapping.priority_score,
+            existing_slot_start: overlapping.slot_start,
+            existing_slot_end: overlapping.slot_end,
+            can_contend_algorithm: canContend,
+            physically_locked: isPhysicallyLocked,
+          }
+        : { contested: false, can_contend_algorithm: false, physically_locked: false },
+      bonus: {
+        available_points: availBonus,
+        redeemed_points: bonusEval.redeemed,
+        priority_boost: bonusEval.priorityBoost,
+        max_redeemable: MAX_BONUS_REDEEM_PER_BOOKING,
+        skip_day_estimate: skipDay,
+      },
+      active_temp_preferences: activeTempPrefs,
+    });
   });
 
   app.post('/api/tokens', (req, res) => {
@@ -791,11 +1015,16 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
         return res.status(422).json({ message: 'Vehicle max charging rate must be between 1 and 350 kW.' });
       }
 
+      // Step 1: Collect inputs & default target_soc_pct to 100% if omitted
       const currentSocPct = Number(body.current_soc_pct);
-      const targetSocPct = body.target_soc_pct !== undefined ? Number(body.target_soc_pct) : 100;
-      const minRequiredSocPct = body.min_required_soc_pct !== undefined
-        ? Number(body.min_required_soc_pct)
-        : Math.min(targetSocPct, Math.max(currentSocPct, 40));
+      const activeTempPrefs = store.listActiveTempPreferences(user.id);
+      const tempTarget = activeTempPrefs.find((p) => p.target_soc_pct !== null)?.target_soc_pct ?? null;
+      const targetSocPct =
+        body.target_soc_pct !== undefined && body.target_soc_pct !== null && body.target_soc_pct !== ''
+          ? Number(body.target_soc_pct)
+          : tempTarget !== null && tempTarget > currentSocPct
+            ? tempTarget
+            : 100;
 
       if (!Number.isFinite(currentSocPct) || currentSocPct < 0 || currentSocPct >= 100) {
         return res.status(422).json({ message: 'Current battery level must be between 0% and 99%.' });
@@ -803,7 +1032,12 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
       if (!Number.isFinite(targetSocPct) || targetSocPct <= currentSocPct || targetSocPct > 100) {
         return res.status(422).json({ message: 'Target charge must be greater than current battery level and up to 100%.' });
       }
-      if (!Number.isFinite(minRequiredSocPct) || minRequiredSocPct < 0 || minRequiredSocPct > targetSocPct) {
+
+      const rawRequestedMin =
+        body.min_required_soc_pct !== undefined && body.min_required_soc_pct !== null && body.min_required_soc_pct !== ''
+          ? Number(body.min_required_soc_pct)
+          : undefined;
+      if (rawRequestedMin !== undefined && (!Number.isFinite(rawRequestedMin) || rawRequestedMin < 0 || rawRequestedMin > targetSocPct)) {
         return res.status(422).json({ message: 'Minimum required charge must be between 0% and your target charge.' });
       }
 
@@ -812,6 +1046,7 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
       const priorityRaw = String(body.user_priority || 'normal') as UserPriority;
       const userPriority: UserPriority = VALID_PRIORITIES.has(priorityRaw) ? priorityRaw : 'normal';
       const tripDistanceKm = clamp(Number(body.trip_distance_km ?? 0) || 0, 0, 2000);
+      const skipDayOptIn = Boolean(body.skip_day_opt_in);
 
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
@@ -867,49 +1102,143 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
       };
 
       const energyNeededKwh = Number(((batteryCapacityKwh * (targetSocPct - currentSocPct)) / 100).toFixed(2));
-      const minEnergyNeededKwh = Number(
-        ((batteryCapacityKwh * Math.max(0, minRequiredSocPct - currentSocPct)) / 100).toFixed(2)
-      );
+      const habit = store.getUserHabit(user.id);
 
       const createdToken = store.transaction(() => {
         const activeAtStation = store.getActiveTokensForStation(station.id);
+        const activeLoadKw = activeAtStation
+          .filter((t) => t.status === 'charging')
+          .reduce((s, t) => s + t.allocated_kw, 0);
+        const grid = selectGridPowerLevel({ station, activeLoadKw, vehicleMaxAcceptKw: maxAcceptKw });
+        const availMin = hasExplicitSlot
+          ? Math.round((explicitEndMs - explicitStartMs) / 60_000)
+          : Math.max(30, Math.round((Date.parse(deadlineIso) - nowMs) / 60_000));
+
+        // Step 4: Minimum required charge estimate with safety margin & feasibility cap
+        const minEval = computeMinimumChargeEstimate({
+          batteryCapacityKwh,
+          currentSocPct,
+          targetSocPct,
+          requestedMinSocPct: rawRequestedMin,
+          tripDistanceKm,
+          situation,
+          availableMinutes: availMin,
+          safeKw: grid.safeKw,
+          habit,
+        });
+        const minRequiredSocPct =
+          rawRequestedMin !== undefined ? rawRequestedMin : minEval.effectiveMinSocPct;
+        const minEnergyNeededKwh = Number(
+          ((batteryCapacityKwh * Math.max(0, minRequiredSocPct - currentSocPct)) / 100).toFixed(2)
+        );
+
+        // Step 10: Bonus points redemption (strictly capped, never bypasses safety)
+        const availBonus = store.getUserBonusPoints(user.id);
+        const { redeemed: bonusRedeemed, priorityBoost } = clampRedeemedBonusPoints(
+          Number(body.redeem_bonus_points ?? 0),
+          availBonus
+        );
+
+        const effectiveStartMs = hasExplicitSlot ? explicitStartMs : nowMs + 5 * 60_000;
+        const effectiveEndMs = hasExplicitSlot ? explicitEndMs : effectiveStartMs + Math.max(30, Math.ceil((energyNeededKwh / (Math.max(1, grid.safeKw) * 0.92)) * 60)) * 60_000;
+
+        const activePolicy = getStationPolicy(store, station);
         let chosenBay: string | null = null;
+        let hasFreeCompatibleBay = true;
+        let overlappingHolder: TokenRecord | null = null;
+        let allowContentionQueue = body.allow_contention !== false;
 
         if (hasExplicitSlot) {
           if (rawBay) {
-            const conflict = findOverlappingBooking(activeAtStation, rawBay, explicitStartMs, explicitEndMs);
-            if (conflict) {
+            overlappingHolder = findOverlappingBooking(activeAtStation, rawBay, explicitStartMs, explicitEndMs) || null;
+            if (overlappingHolder && !allowContentionQueue && effectiveStartMs - nowMs <= 24 * 3_600_000) {
               const err: any = new Error(
-                `${rawBay} at ${station.name} is already booked (${fmtWindow(conflict.slot_start, conflict.slot_end)}). Choose another bay, another station, or a non-overlapping time window.`
+                `${rawBay} at ${station.name} is already booked (${fmtWindow(overlappingHolder.slot_start, overlappingHolder.slot_end)}). Choose another bay, another station, or enable algorithm contention.`
               );
               err.statusCode = 409;
               err.conflict = {
                 bay_id: rawBay,
-                token_code: conflict.token_code,
-                slot_start: conflict.slot_start,
-                slot_end: conflict.slot_end,
+                token_code: overlappingHolder.token_code,
+                slot_start: overlappingHolder.slot_start,
+                slot_end: overlappingHolder.slot_end,
               };
               throw err;
             }
+            hasFreeCompatibleBay = !overlappingHolder;
             chosenBay = rawBay;
           } else {
             const openBay = validBays.find(
               (bayId) => !findOverlappingBooking(activeAtStation, bayId, explicitStartMs, explicitEndMs)
             );
-            if (!openBay) {
-              const err: any = new Error(
-                `All ${station.total_bays} bays at ${station.name} are already booked during ${fmtWindow(explicitStartIso, explicitEndIso)}. Choose another station or a different time window.`
+            if (!openBay && effectiveStartMs - nowMs <= 24 * 3_600_000) {
+              // All bays busy: pick Bay 01 or lowest-priority unstarted booking to contend via the algorithm
+              const unstartedCandidate = activeAtStation.find(
+                (t) =>
+                  !['charging', 'checked_in', 'paused', 'booking_pending'].includes(t.status) &&
+                  t.slot_start &&
+                  t.slot_end &&
+                  isTimeRangeOverlapping(Date.parse(t.slot_start), Date.parse(t.slot_end), explicitStartMs, explicitEndMs)
               );
-              err.statusCode = 409;
-              throw err;
+              if (unstartedCandidate) {
+                overlappingHolder = unstartedCandidate;
+                chosenBay = unstartedCandidate.assigned_bay || validBays[0];
+              } else {
+                chosenBay = validBays[0];
+              }
+              hasFreeCompatibleBay = false;
+            } else {
+              hasFreeCompatibleBay = Boolean(openBay);
+              chosenBay = openBay || validBays[0];
             }
-            chosenBay = openBay;
           }
+        } else {
+          hasFreeCompatibleBay = activeAtStation.filter((t) => CONFIRMED_ACTIVE_STATUSES.includes(t.status)).length < station.total_bays * 2;
         }
+
+        // Enforce 24-hour confirmation gate & pending queue
+        const hasCompetingPending = activeAtStation.some(
+          (t) =>
+            t.status === 'booking_pending' &&
+            effectiveStartMs - nowMs <= 24 * 3_600_000 &&
+            Date.parse(t.requested_start || t.slot_start || nowIso) <= effectiveStartMs
+        );
+        const gate = evaluateConfirmationGate(
+          effectiveStartMs,
+          nowMs,
+          hasFreeCompatibleBay,
+          hasExplicitSlot ? hasCompetingPending && !overlappingHolder : false
+        );
 
         const nextNum = store.nextTokenNumber();
         const prefix = CATEGORY_SHORT_CODE[station.category] || 'EV';
         const tokenCode = `FG-${prefix}-${String(nextNum).padStart(4, '0')}`;
+
+        // Step 13: Privacy-preserving blockchain audit hash (no PII)
+        const evalSnapshot = {
+          power_level: grid.powerLevel,
+          dynamic_tariff: grid.dynamicTariff,
+          min_charge_est_pct: minEval.estimatedMinSocPct,
+          shortfall_warning: minEval.shortfallWarning,
+          uncertainty_note: minEval.uncertaintyNote,
+          bonus_priority_boost: priorityBoost,
+          within_24h_window: gate.within24h,
+        };
+        const decisionHash = buildPrivacySafeAuditHash('BOOKING_DECISION', {
+          token_code: tokenCode,
+          station_id: station.id,
+          energy_needed_kwh: energyNeededKwh,
+          power_level: grid.powerLevel,
+          status: gate.initialStatus,
+          bonus_redeemed: bonusRedeemed,
+          ts: nowIso,
+        });
+
+        const estCostInr = Number((energyNeededKwh * grid.dynamicTariff).toFixed(2));
+        const initReadiness = minEval.shortfallWarning
+          ? 'at_risk'
+          : !gate.canConfirm
+            ? 'pending_24h'
+            : 'on_track';
 
         store.db
           .prepare(
@@ -919,8 +1248,10 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
               current_soc_pct, min_required_soc_pct, target_soc_pct, energy_needed_kwh, min_energy_needed_kwh,
               situation, trip_distance_km, user_priority, departure_deadline, requested_at,
               slot_start, slot_end, assigned_bay, slot_locked, requested_start, requested_end,
-              status, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              status, updated_at, ledger_hash,
+              bonus_points_redeemed, skip_day_opt_in, power_level, estimated_cost_inr,
+              readiness_status, confirm_after, pending_reason, evaluation_snapshot
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             tokenCode,
@@ -944,49 +1275,183 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
             userPriority,
             deadlineIso,
             nowIso,
-            explicitStartIso,
-            explicitEndIso,
+            explicitStartIso || new Date(effectiveStartMs).toISOString(),
+            explicitEndIso || new Date(effectiveEndMs).toISOString(),
             chosenBay,
-            hasExplicitSlot ? 1 : 0,
-            explicitStartIso,
-            explicitEndIso,
-            hasExplicitSlot && explicitStartMs <= nowMs + 10 * 60_000 ? 'scheduled' : 'waiting',
-            nowIso
+            hasExplicitSlot && gate.canConfirm ? 1 : 0,
+            explicitStartIso || new Date(effectiveStartMs).toISOString(),
+            explicitEndIso || new Date(effectiveEndMs).toISOString(),
+            gate.initialStatus,
+            nowIso,
+            decisionHash,
+            bonusRedeemed,
+            skipDayOptIn ? 1 : 0,
+            grid.powerLevel,
+            estCostInr,
+            initReadiness,
+            gate.confirmAfterIso,
+            gate.reason,
+            JSON.stringify(evalSnapshot)
           );
+
+        if (bonusRedeemed > 0) {
+          store.db
+            .prepare('UPDATE ev_users SET bonus_points = MAX(0, bonus_points - ?) WHERE id=?')
+            .run(bonusRedeemed, user.id);
+          const redeemHash = buildPrivacySafeAuditHash('BONUS_REDEEM', {
+            token_code: tokenCode,
+            delta_points: -bonusRedeemed,
+            ts: nowIso,
+          });
+          store.db
+            .prepare(
+              `INSERT INTO ev_bonus_ledger (user_id, delta_points, kind, reason, dedupe_key, token_code, ledger_hash, created_at)
+               VALUES (?, ?, 'redeem', ?, ?, ?, ?, ?)`
+            )
+            .run(
+              user.id,
+              -bonusRedeemed,
+              `Redeemed for +${priorityBoost} priority boost on ${tokenCode}`,
+              `redeem:${tokenCode}`,
+              tokenCode,
+              redeemHash,
+              nowIso
+            );
+        }
+
+        // Unified simulation-style arbitration when two vehicles contend for the same bay/window inside 24h
+        let contentionResult: Record<string, unknown> | null = null;
+        const canArbitrate =
+          Boolean(overlappingHolder) &&
+          effectiveStartMs - nowMs <= 24 * 3_600_000 &&
+          !['charging', 'checked_in', 'paused'].includes(overlappingHolder!.status);
+
+        if (canArbitrate && overlappingHolder) {
+          const newRecord = store.getTokenByIdOrCode(tokenCode)!;
+          const ranked = compareCompetingTokens(station, [overlappingHolder, newRecord], nowMs, activePolicy);
+          const winner = ranked[0];
+          const runnerUp = ranked[1];
+          const winStatus = effectiveStartMs <= nowMs + 10 * 60_000 ? 'scheduled' : 'waiting';
+          const decisionReason = `Algorithm (${activePolicy.replace('_', ' ')}) selected ${winner.token.token_code} (${winner.priorityScore} pts: ${winner.factorSummary}) over ${runnerUp.token.token_code} (${runnerUp.priorityScore} pts: ${runnerUp.factorSummary}).`;
+
+          // Lock winner on the contested bay, queue runner-up as booking_pending with exact explanation
+          store.db
+            .prepare(
+              "UPDATE ev_tokens SET status=?, slot_locked=1, confirm_after=NULL, pending_reason=NULL, readiness_status='on_track', updated_at=? WHERE id=?"
+            )
+            .run(winStatus, nowIso, winner.token.id);
+          store.db
+            .prepare(
+              "UPDATE ev_tokens SET status='booking_pending', slot_locked=0, pending_reason=?, readiness_status='pending_24h', updated_at=? WHERE id=?"
+            )
+            .run(
+              `Outranked by ${winner.token.token_code} (${winner.priorityScore} vs ${runnerUp.priorityScore} pts — ${winner.factorSummary}) on ${chosenBay}.`,
+              nowIso,
+              runnerUp.token.id
+            );
+
+          const ledgerBlockHash =
+            onLedgerEvent?.('NEGOTIATION_DECISION', {
+              event: 'BAY_CONTENTION_ARBITRATION',
+              station_id: station.id,
+              bay_id: chosenBay,
+              policy: activePolicy,
+              winner_token: winner.token.token_code,
+              winner_score: winner.priorityScore,
+              runner_up_token: runnerUp.token.token_code,
+              runner_up_score: runnerUp.priorityScore,
+              reason: decisionReason,
+            }) ?? null;
+          if (ledgerBlockHash) {
+            store.db
+              .prepare('UPDATE ev_tokens SET ledger_hash=? WHERE id IN (?, ?)')
+              .run(ledgerBlockHash, winner.token.id, runnerUp.token.id);
+          }
+
+          if (runnerUp.token.user_id !== user.id) {
+            insertNotification(store, {
+              userId: runnerUp.token.user_id,
+              tokenCode: runnerUp.token.token_code,
+              type: 'booking_pending',
+              severity: 'warning',
+              title: `Moved to pending · ${chosenBay}`,
+              message: decisionReason,
+              nowIso,
+            });
+          }
+
+          contentionResult = {
+            contested: true,
+            policy: activePolicy,
+            bay_id: chosenBay,
+            winner_code: winner.token.token_code,
+            winner_score: winner.priorityScore,
+            runner_up_code: runnerUp.token.token_code,
+            runner_up_score: runnerUp.priorityScore,
+            you_won: winner.token.token_code === tokenCode,
+            decision_reason: decisionReason,
+            ledger_hash: ledgerBlockHash,
+          };
+        } else if (gate.canConfirm) {
+          const ledgerBlockHash =
+            onLedgerEvent?.('SCHEDULE_APPROVED', {
+              event: 'SLOT_CONFIRMED',
+              station_id: station.id,
+              bay_id: chosenBay,
+              policy: activePolicy,
+              token_code: tokenCode,
+              energy_needed_kwh: energyNeededKwh,
+              power_level: grid.powerLevel,
+            }) ?? null;
+          if (ledgerBlockHash) {
+            store.db.prepare('UPDATE ev_tokens SET ledger_hash=? WHERE token_code=?').run(ledgerBlockHash, tokenCode);
+          }
+        }
 
         rebalanceStation(store, station.id);
         const finalToken = store.getTokenByIdOrCode(tokenCode)!;
+        const isPending = finalToken.status === 'booking_pending';
         const startLabel = finalToken.slot_start
-          ? new Date(finalToken.slot_start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          ? new Date(finalToken.slot_start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
           : 'next open';
         const endLabel = finalToken.slot_end
           ? new Date(finalToken.slot_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           : '';
+
         store.db
           .prepare(
             `INSERT OR IGNORE INTO ev_notifications
               (user_id, token_code, type, severity, title, message, dedupe_key, action_petition_id, is_read, created_at)
-             VALUES (?, ?, 'booking_confirmed', 'success', ?, ?, ?, NULL, 0, ?)`
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`
           )
           .run(
             user.id,
             tokenCode,
-            `Slot booked · ${finalToken.assigned_bay || 'Bay pending'}`,
-            `${station.name} (${startLabel}${endLabel ? `–${endLabel}` : ''}). We'll remind you ${user.notify_before_start_min} min before it starts.`,
+            isPending ? 'booking_pending' : 'booking_confirmed',
+            isPending ? 'warning' : 'success',
+            isPending
+              ? `Booking pending · ${finalToken.token_code}`
+              : `Slot booked · ${finalToken.assigned_bay || 'Bay pending'}`,
+            isPending
+              ? `${station.name} (${startLabel}${endLabel ? `–${endLabel}` : ''}). ${finalToken.pending_reason || 'Will confirm inside the 24-hour window if a bay is free.'}`
+              : `${station.name} (${startLabel}${endLabel ? `–${endLabel}` : ''}). We'll remind you ${user.notify_before_start_min} min before it starts.`,
             `booked:${tokenCode}`,
             nowIso
           );
-        return finalToken;
+        return { token: finalToken, contention_result: contentionResult };
       });
 
       broadcastUpdate('queue_updated', {
         station_id: station.id,
-        token_code: createdToken.token_code,
-        action: 'created',
+        token_code: createdToken.token.token_code,
+        action: createdToken.contention_result ? 'contention_resolved' : 'created',
       });
       broadcastUpdate('notification_updated', { user_id: user.id });
 
-      res.status(201).json({ token: { ...createdToken, is_mine: true } });
+      res.status(201).json({
+        token: { ...createdToken.token, is_mine: true },
+        contention_result: createdToken.contention_result,
+      });
     } catch (err: any) {
       res.status(err.statusCode || 400).json({
         message: err.message || 'Could not issue charging token.',
@@ -1027,10 +1492,58 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     res.json({ token: { ...updated.token, is_mine: true } });
   }
 
+  app.post('/api/tokens/:idOrCode/confirm', (req, res) => {
+    mutateOwnedToken(req, res, (store, token) => {
+      if (token.status !== 'booking_pending') {
+        return { error: `Booking is already ${token.status}.`, statusCode: 409 };
+      }
+      const nowMs = Date.now();
+      const station = store.getStation(token.station_id);
+      if (!station) return { error: 'Station not found.', statusCode: 404 };
+      const startMs = Date.parse(token.requested_start || token.slot_start || '') || nowMs + 3_600_000;
+      const endMs = Date.parse(token.requested_end || token.slot_end || '') || startMs + 3_600_000;
+      const active = store.getActiveTokensForStation(token.station_id);
+      const validBays = buildStationBayIds(station.total_bays);
+      const openBay = token.assigned_bay && !findOverlappingBooking(active, token.assigned_bay, startMs, endMs, token.id)
+        ? token.assigned_bay
+        : validBays.find((b) => !findOverlappingBooking(active, b, startMs, endMs, token.id)) || null;
+      const hasCompetingPending = active.some(
+        (t) =>
+          t.id !== token.id &&
+          t.status === 'booking_pending' &&
+          (Date.parse(t.requested_start || t.slot_start || '') || 0) < startMs
+      );
+      const gate = evaluateConfirmationGate(startMs, nowMs, Boolean(openBay), hasCompetingPending);
+      if (!gate.canConfirm) {
+        return { error: gate.reason || 'Booking cannot be confirmed yet.', statusCode: 409 };
+      }
+      const nextStatus = startMs <= nowMs + 10 * 60_000 ? 'scheduled' : 'waiting';
+      const confirmHash = buildPrivacySafeAuditHash('BOOKING_CONFIRMED', {
+        token_code: token.token_code,
+        station_id: token.station_id,
+        assigned_bay: openBay,
+        status: nextStatus,
+        ts: new Date(nowMs).toISOString(),
+      });
+      store.db
+        .prepare(
+          "UPDATE ev_tokens SET status=?, assigned_bay=?, slot_locked=1, confirm_after=NULL, pending_reason=NULL, readiness_status='on_track', ledger_hash=?, updated_at=? WHERE id=?"
+        )
+        .run(nextStatus, openBay, confirmHash, new Date(nowMs).toISOString(), token.id);
+      return { status: nextStatus };
+    });
+  });
+
   app.post('/api/tokens/:idOrCode/checkin', (req, res) => {
     mutateOwnedToken(req, res, (store, token) => {
       if (token.status !== 'scheduled' && token.status !== 'waiting') {
-        return { error: `Cannot check in a token that is ${token.status}.`, statusCode: 409 };
+        return {
+          error:
+            token.status === 'booking_pending'
+              ? 'This booking is still pending confirmation (within 24h of charging start).'
+              : `Cannot check in a token that is ${token.status}.`,
+          statusCode: 409,
+        };
       }
       store.db
         .prepare("UPDATE ev_tokens SET status='checked_in', updated_at=? WHERE id=?")
@@ -1041,51 +1554,130 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
 
   app.post('/api/tokens/:idOrCode/start', (req, res) => {
     mutateOwnedToken(req, res, (store, token) => {
-      if (!['scheduled', 'waiting', 'checked_in'].includes(token.status)) {
+      if (!['scheduled', 'waiting', 'checked_in', 'paused'].includes(token.status)) {
         return { error: `Cannot start charging when token is ${token.status}.`, statusCode: 409 };
       }
       const nowIso = new Date().toISOString();
       store.db
         .prepare("UPDATE ev_tokens SET status='charging', slot_start=?, updated_at=? WHERE id=?")
-        .run(nowIso, nowIso, token.id);
+        .run(token.status === 'paused' && token.slot_start ? token.slot_start : nowIso, nowIso, token.id);
+      return { status: 'charging' };
+    });
+  });
+
+  app.post('/api/tokens/:idOrCode/pause', (req, res) => {
+    mutateOwnedToken(req, res, (store, token) => {
+      if (token.status !== 'charging') {
+        return { error: `Only actively charging sessions can be paused (currently ${token.status}).`, statusCode: 409 };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const startMs = token.slot_start ? Date.parse(token.slot_start) : nowMs;
+      const elapsedHrs = Math.max(0, (nowMs - startMs) / 3_600_000);
+      const estimatedDelivered = Math.min(
+        token.energy_needed_kwh,
+        Number(((token.paused_kwh || 0) + elapsedHrs * Math.max(1, token.allocated_kw) * 0.92).toFixed(2))
+      );
+      const explicitKwh =
+        req.body?.delivered_kwh !== undefined ? Number(req.body.delivered_kwh) : estimatedDelivered;
+      const savedKwh = Number.isFinite(explicitKwh)
+        ? clamp(Number(explicitKwh.toFixed(2)), token.paused_kwh || 0, token.energy_needed_kwh)
+        : estimatedDelivered;
+      const pauseHash = buildPrivacySafeAuditHash('CHARGING_PAUSED', {
+        token_code: token.token_code,
+        station_id: token.station_id,
+        saved_kwh: savedKwh,
+        ts: nowIso,
+      });
+      store.db
+        .prepare(
+          "UPDATE ev_tokens SET status='paused', paused_kwh=?, ledger_hash=?, updated_at=? WHERE id=?"
+        )
+        .run(savedKwh, pauseHash, nowIso, token.id);
+      return { status: 'paused' };
+    });
+  });
+
+  app.post('/api/tokens/:idOrCode/resume', (req, res) => {
+    mutateOwnedToken(req, res, (store, token) => {
+      if (token.status !== 'paused') {
+        return { error: `Only paused sessions can be resumed (currently ${token.status}).`, statusCode: 409 };
+      }
+      const nowIso = new Date().toISOString();
+      const resumeHash = buildPrivacySafeAuditHash('CHARGING_RESUMED', {
+        token_code: token.token_code,
+        station_id: token.station_id,
+        resumed_from_kwh: token.paused_kwh || 0,
+        ts: nowIso,
+      });
+      store.db
+        .prepare("UPDATE ev_tokens SET status='charging', ledger_hash=?, updated_at=? WHERE id=?")
+        .run(resumeHash, nowIso, token.id);
       return { status: 'charging' };
     });
   });
 
   app.post('/api/tokens/:idOrCode/complete', (req, res) => {
     mutateOwnedToken(req, res, (store, token) => {
-      if (!['charging', 'checked_in', 'scheduled'].includes(token.status)) {
+      if (!['charging', 'checked_in', 'scheduled', 'paused'].includes(token.status)) {
         return { error: `Cannot complete a token that is ${token.status}.`, statusCode: 409 };
       }
       const rawKwh = req.body?.delivered_kwh !== undefined ? Number(req.body.delivered_kwh) : token.energy_needed_kwh;
       const deliveredKwh = Number.isFinite(rawKwh) && rawKwh >= 0 ? Number(rawKwh.toFixed(2)) : token.energy_needed_kwh;
-      const nowIso = new Date().toISOString();
-      const receiptHash = crypto
-        .createHash('sha256')
-        .update(
-          JSON.stringify({
-            token_code: token.token_code,
-            station_id: token.station_id,
-            assigned_bay: token.assigned_bay,
-            delivered_kwh: deliveredKwh,
-            completed_at: nowIso,
-          })
-        )
-        .digest('hex');
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      // Privacy-preserving blockchain audit hash (no PII)
+      const receiptHash = buildPrivacySafeAuditHash('ENERGY_TRANSACTION', {
+        token_code: token.token_code,
+        station_id: token.station_id,
+        assigned_bay: token.assigned_bay,
+        delivered_kwh: deliveredKwh,
+        power_level: token.power_level || 'HIGH',
+        completed_at: nowIso,
+      });
 
       store.db
         .prepare(
           "UPDATE ev_tokens SET status='completed', completed_kwh=?, completed_at=?, updated_at=?, ledger_hash=? WHERE id=?"
         )
         .run(deliveredKwh, nowIso, nowIso, receiptHash, token.id);
+
+      // Step 2 & 11: Continual habit learning + 48-hour confirmation prompt on persistent drift
+      const allCompleted = store.getTokensByUser(token.user_id).filter((t) => t.status === 'completed');
+      const existingHabit = store.getUserHabit(token.user_id);
+      const drift = detectHabitDrift(existingHabit, allCompleted);
+      if (drift) {
+        const hasPending = store.db
+          .prepare("SELECT id FROM ev_habit_change_prompts WHERE user_id=? AND status='pending' LIMIT 1")
+          .get(token.user_id);
+        if (!hasPending) {
+          const expiresIso = new Date(nowMs + HABIT_PROMPT_WINDOW_MS).toISOString();
+          store.db
+            .prepare(
+              `INSERT INTO ev_habit_change_prompts (user_id, detected_summary, proposed_json, expires_at, status, created_at)
+               VALUES (?, ?, ?, ?, 'pending', ?)`
+            )
+            .run(token.user_id, drift.summary, JSON.stringify(drift.proposed), expiresIso, nowIso);
+        }
+      } else {
+        const updatedHabit = computeLearnedHabitsFromTokens(
+          token.user_id,
+          allCompleted,
+          existingHabit?.confirmed_notes || ''
+        );
+        store.upsertUserHabit(updatedHabit);
+      }
+
       return { status: 'completed', completedKwh: deliveredKwh };
     });
   });
 
   app.post('/api/tokens/:idOrCode/cancel', (req, res) => {
     mutateOwnedToken(req, res, (store, token) => {
-      if (['completed', 'cancelled'].includes(token.status)) {
-        return { error: `Token is already ${token.status}.`, statusCode: 409 };
+      const startMs = token.slot_start ? Date.parse(token.slot_start) : null;
+      const rule = evaluateCancellationRule(token.status, startMs, Date.now());
+      if (!rule.allowed) {
+        return { error: rule.reason || 'Booking cannot be cancelled at this time.', statusCode: 409 };
       }
       store.db
         .prepare("UPDATE ev_tokens SET status='cancelled', queue_position=NULL, updated_at=? WHERE id=?")
@@ -1824,5 +2416,213 @@ export function registerRealAppRoutes(app: Express, getStore: () => FedGridStore
     broadcastUpdate('notification_updated', { user_id: outcome.requester_user_id });
 
     res.json(outcome);
+  });
+
+  // -------------------- Skip-Day Rewards, Habits, Temp Preferences & Evaluation --------------------
+
+  app.post('/api/skip-day', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const dedupeKey = `skip_day:${user.id}:${todayKey}`;
+    const existing = store.db.prepare('SELECT id FROM ev_bonus_ledger WHERE dedupe_key=?').get(dedupeKey);
+    if (existing) {
+      return res.status(409).json({
+        message: 'Skip-day reward has already been claimed for today. Come back tomorrow to earn more bonus points.',
+      });
+    }
+    const stationId = String(req.body?.station_id || '');
+    const station = stationId ? store.getStation(stationId) : store.listStations()[0];
+    const activeAtStation = station ? store.getActiveTokensForStation(station.id) : [];
+    const activeLoadKw = activeAtStation
+      .filter((t) => t.status === 'charging')
+      .reduce((s, t) => s + t.allocated_kw, 0);
+    const utilPct = station && station.grid_capacity_kw > 0 ? Math.round((activeLoadKw / station.grid_capacity_kw) * 100) : 40;
+    const deferredKwh = Number(req.body?.deferred_kwh ?? 20) || 20;
+    const reward = estimateSkipDayReward({
+      stationUtilizationPct: utilPct,
+      deferredKwh,
+      tariffPerKwh: station?.tariff_per_kwh ?? 12,
+    });
+    const nowIso = new Date().toISOString();
+    const ledgerHash = buildPrivacySafeAuditHash('SKIP_DAY_REWARD', {
+      day: todayKey,
+      station_id: station?.id ?? 'network',
+      bonus_points: reward.bonusPoints,
+      grid_savings_inr: reward.estimatedGridSavingsInr,
+      ts: nowIso,
+    });
+
+    store.transaction(() => {
+      store.db
+        .prepare('UPDATE ev_users SET bonus_points = bonus_points + ? WHERE id=?')
+        .run(reward.bonusPoints, user.id);
+      store.db
+        .prepare(
+          `INSERT INTO ev_bonus_ledger (user_id, delta_points, kind, reason, dedupe_key, token_code, ledger_hash, created_at)
+           VALUES (?, ?, 'skip_day', ?, ?, NULL, ?, ?)`
+        )
+        .run(user.id, reward.bonusPoints, reward.reason, dedupeKey, ledgerHash, nowIso);
+    });
+
+    res.status(201).json({
+      awarded_points: reward.bonusPoints,
+      estimated_grid_savings_inr: reward.estimatedGridSavingsInr,
+      bonus_points: store.getUserBonusPoints(user.id),
+      reason: reward.reason,
+      ledger_hash: ledgerHash,
+    });
+  });
+
+  app.get('/api/profile/habits', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    const habit = store.getUserHabit(user.id) || computeLearnedHabitsFromTokens(
+      user.id,
+      store.getTokensByUser(user.id).filter((t) => t.status === 'completed')
+    );
+    const tempPreferences = store.listActiveTempPreferences(user.id);
+    const pendingPrompts = store.listPendingHabitPrompts(user.id);
+    const bonusPoints = store.getUserBonusPoints(user.id);
+    const bonusLedger = store.listBonusLedger(user.id, 15);
+    res.json({
+      habit,
+      temp_preferences: tempPreferences,
+      pending_prompts: pendingPrompts,
+      bonus_points: bonusPoints,
+      bonus_ledger: bonusLedger,
+      max_redeem_per_booking: MAX_BONUS_REDEEM_PER_BOOKING,
+    });
+  });
+
+  app.put('/api/profile/habits', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    const body = req.body || {};
+    const existing = store.getUserHabit(user.id);
+    const next = {
+      user_id: user.id,
+      usual_charge_hour:
+        body.usual_charge_hour !== undefined && body.usual_charge_hour !== null
+          ? clamp(Math.round(Number(body.usual_charge_hour)), 0, 23)
+          : existing?.usual_charge_hour ?? null,
+      usual_departure_hour:
+        body.usual_departure_hour !== undefined && body.usual_departure_hour !== null
+          ? clamp(Math.round(Number(body.usual_departure_hour)), 0, 23)
+          : existing?.usual_departure_hour ?? null,
+      avg_kwh_per_km:
+        body.avg_kwh_per_km !== undefined
+          ? clamp(Number(body.avg_kwh_per_km), 0.08, 0.45)
+          : existing?.avg_kwh_per_km ?? 0.16,
+      avg_trip_km:
+        body.avg_trip_km !== undefined
+          ? clamp(Number(body.avg_trip_km), 0, 1500)
+          : existing?.avg_trip_km ?? 0,
+      avg_target_soc:
+        body.avg_target_soc !== undefined
+          ? clamp(Math.round(Number(body.avg_target_soc)), 20, 100)
+          : existing?.avg_target_soc ?? 100,
+      sample_count: Math.max(1, existing?.sample_count ?? 1),
+      confirmed_notes: typeof body.confirmed_notes === 'string' ? body.confirmed_notes.slice(0, 200) : existing?.confirmed_notes ?? '',
+      updated_at: new Date().toISOString(),
+    };
+    store.upsertUserHabit(next);
+    res.json({ habit: next });
+  });
+
+  app.post('/api/profile/temp-preferences', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    const body = req.body || {};
+    const label = String(body.label || 'Temporary preference').trim().slice(0, 80);
+    const expiresAtMs = Date.parse(String(body.expires_at || ''));
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+      return res.status(422).json({ message: 'Select an end date in the future for temporary preferences.' });
+    }
+    const targetSoc =
+      body.target_soc_pct !== undefined && body.target_soc_pct !== '' ? clamp(Number(body.target_soc_pct), 20, 100) : null;
+    const minSoc =
+      body.min_soc_pct !== undefined && body.min_soc_pct !== '' ? clamp(Number(body.min_soc_pct), 10, 95) : null;
+    const startH =
+      body.preferred_start_hour !== undefined && body.preferred_start_hour !== ''
+        ? clamp(Math.round(Number(body.preferred_start_hour)), 0, 23)
+        : null;
+    const endH =
+      body.preferred_end_hour !== undefined && body.preferred_end_hour !== ''
+        ? clamp(Math.round(Number(body.preferred_end_hour)), 0, 23)
+        : null;
+    const nowIso = new Date().toISOString();
+    store.db
+      .prepare(
+        `INSERT INTO ev_temp_preferences (user_id, label, target_soc_pct, min_soc_pct, preferred_start_hour, preferred_end_hour, expires_at, active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      )
+      .run(user.id, label, targetSoc, minSoc, startH, endH, new Date(expiresAtMs).toISOString(), nowIso);
+    res.status(201).json({ temp_preferences: store.listActiveTempPreferences(user.id) });
+  });
+
+  app.delete('/api/profile/temp-preferences/:id', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    store.db
+      .prepare('UPDATE ev_temp_preferences SET active=0 WHERE id=? AND user_id=?')
+      .run(Number(req.params.id), user.id);
+    res.json({ temp_preferences: store.listActiveTempPreferences(user.id) });
+  });
+
+  app.post('/api/profile/habit-prompts/:id/respond', (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const store = getStore();
+    const promptId = Number(req.params.id);
+    const decision = String(req.body?.decision || '');
+    if (decision !== 'accept' && decision !== 'discard') {
+      return res.status(422).json({ message: "Decision must be 'accept' or 'discard'." });
+    }
+    const prompt = store.db
+      .prepare("SELECT * FROM ev_habit_change_prompts WHERE id=? AND user_id=? AND status='pending'")
+      .get(promptId, user.id);
+    if (!prompt) return res.status(404).json({ message: 'Pending habit prompt not found or expired.' });
+
+    if (decision === 'accept') {
+      const proposed = JSON.parse(String(prompt.proposed_json || '{}'));
+      const existing = store.getUserHabit(user.id) || computeLearnedHabitsFromTokens(user.id, []);
+      store.upsertUserHabit({
+        ...existing,
+        usual_charge_hour:
+          proposed.usual_charge_hour !== undefined ? Number(proposed.usual_charge_hour) : existing.usual_charge_hour,
+        usual_departure_hour:
+          proposed.usual_departure_hour !== undefined ? Number(proposed.usual_departure_hour) : existing.usual_departure_hour,
+        avg_trip_km: proposed.avg_trip_km !== undefined ? Number(proposed.avg_trip_km) : existing.avg_trip_km,
+        updated_at: new Date().toISOString(),
+      });
+      store.db.prepare("UPDATE ev_habit_change_prompts SET status='accepted' WHERE id=?").run(promptId);
+    } else {
+      store.db.prepare("UPDATE ev_habit_change_prompts SET status='discarded' WHERE id=?").run(promptId);
+    }
+
+    res.json({
+      status: decision === 'accept' ? 'accepted' : 'discarded',
+      habit: store.getUserHabit(user.id),
+      pending_prompts: store.listPendingHabitPrompts(user.id),
+    });
+  });
+
+  app.get('/api/stats/evaluation', (_req, res) => {
+    const store = getStore();
+    const stations = store.listStations();
+    const tokens = store.getAllTokens(500);
+    const evaluation = evaluateSchedulerBaselines(stations, tokens);
+    res.json({
+      ...evaluation,
+      pending_count: tokens.filter((t) => t.status === 'booking_pending').length,
+      confirmed_active_count: tokens.filter((t) => CONFIRMED_ACTIVE_STATUSES.includes(t.status)).length,
+      generated_at: new Date().toISOString(),
+    });
   });
 }

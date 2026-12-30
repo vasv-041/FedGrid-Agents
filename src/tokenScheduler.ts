@@ -25,10 +25,12 @@ export type TokenSituation =
   | 'emergency';
 export type UserPriority = 'low' | 'normal' | 'high' | 'critical';
 export type TokenStatus =
+  | 'booking_pending'
   | 'scheduled'
   | 'waiting'
   | 'checked_in'
   | 'charging'
+  | 'paused'
   | 'completed'
   | 'cancelled'
   | 'expired';
@@ -95,6 +97,15 @@ export interface TokenRecord {
   overstay_minutes?: number;
   grace_period_min?: number;
   extended_minutes?: number;
+  bonus_points_redeemed?: number;
+  skip_day_opt_in?: number;
+  power_level?: 'HIGH' | 'MEDIUM' | 'LOW';
+  estimated_cost_inr?: number;
+  readiness_status?: string;
+  confirm_after?: string | null;
+  pending_reason?: string | null;
+  evaluation_snapshot?: Record<string, unknown> | null;
+  paused_kwh?: number;
 }
 
 export function isTimeRangeOverlapping(
@@ -120,7 +131,7 @@ export function findOverlappingBooking(
 ): TokenRecord | null {
   for (const token of activeTokens) {
     if (excludeTokenId !== undefined && token.id === excludeTokenId) continue;
-    if (!ACTIVE_TOKEN_STATUSES.includes(token.status)) continue;
+    if (!CONFIRMED_ACTIVE_STATUSES.includes(token.status)) continue;
     if (!token.assigned_bay || token.assigned_bay !== bayId) continue;
     if (!token.slot_start || !token.slot_end) continue;
     const tStart = Date.parse(token.slot_start);
@@ -137,11 +148,17 @@ export function buildStationBayIds(totalBays: number): string[] {
   return Array.from({ length: totalBays }, (_, i) => `Bay ${String(i + 1).padStart(2, '0')}`);
 }
 
-export const ACTIVE_TOKEN_STATUSES: TokenStatus[] = [
+export const CONFIRMED_ACTIVE_STATUSES: TokenStatus[] = [
   'scheduled',
   'waiting',
   'checked_in',
   'charging',
+  'paused',
+];
+
+export const ACTIVE_TOKEN_STATUSES: TokenStatus[] = [
+  'booking_pending',
+  ...CONFIRMED_ACTIVE_STATUSES,
 ];
 
 const SITUATION_TO_EVENT: Record<TokenSituation, string> = {
@@ -244,10 +261,19 @@ function ceilTo5Min(ms: number): number {
   return Math.ceil(ms / FIVE_MIN_MS) * FIVE_MIN_MS;
 }
 
-function stationPolicy(category: StationCategory): string {
+export type AllocationPolicy = 'cost_first' | 'green_first' | 'battery_preserving';
+
+export function defaultStationPolicy(category: StationCategory): AllocationPolicy {
   if (category === 'apartment') return 'battery_preserving';
   if (category === 'office') return 'cost_first';
   return 'green_first';
+}
+
+function stationPolicy(category: StationCategory, override?: AllocationPolicy): AllocationPolicy {
+  if (override === 'cost_first' || override === 'green_first' || override === 'battery_preserving') {
+    return override;
+  }
+  return defaultStationPolicy(category);
 }
 
 function buildFactorSummary(
@@ -329,6 +355,11 @@ export interface ComputedTokenUpdate {
   min_charge_warning: string | null;
   fairness_boost: number;
   status: TokenStatus;
+  power_level: 'HIGH' | 'MEDIUM' | 'LOW';
+  estimated_cost_inr: number;
+  readiness_status: string;
+  confirm_after: string | null;
+  pending_reason: string | null;
 }
 
 /**
@@ -337,14 +368,107 @@ export interface ComputedTokenUpdate {
  * - Remaining active tokens (`waiting`, `scheduled`) are ranked using need-based + priority + SJF + FIFO + waiting-time fairness.
  * - Packed greedily onto the earliest non-overlapping compatible bay respecting `station.grid_capacity_kw`.
  */
+export interface CompetingTokenRank {
+  token: TokenRecord;
+  priorityScore: number;
+  priorityBand: number;
+  energyNeededKwh: number;
+  factorSummary: string;
+  evaluation: ReturnType<typeof evaluateVehiclePriority>;
+}
+
+/**
+ * Ranks competing vehicles for the same bay/window using the exact same
+ * simulation algorithm: Priority band (min-charge + deadline + trip/event +
+ * policy + fairness aging + capped bonus boost) -> SJF -> FIFO.
+ */
+export function compareCompetingTokens(
+  station: StationRecord,
+  tokens: TokenRecord[],
+  nowMs = Date.now(),
+  policyOverride?: AllocationPolicy
+): CompetingTokenRank[] {
+  if (tokens.length === 0) return [];
+  const policy = stationPolicy(station.category, policyOverride);
+  const effectiveBayRateKw = Math.max(3.3, station.max_bay_kw);
+  const virtualChargers = Array.from({ length: station.total_bays }, (_, i) => ({
+    chargerId: `BAY-${String(i + 1).padStart(2, '0')}`,
+    bayId: `Bay ${String(i + 1).padStart(2, '0')}`,
+    ratedKw: effectiveBayRateKw,
+    connectorType: station.connector_types[i % station.connector_types.length] || 'CCS2',
+    status: 'available',
+  }));
+
+  const ranked = tokens.map((token) => {
+    const requestedMs = Date.parse(token.requested_at) || nowMs;
+    const deadlineMs = Date.parse(token.departure_deadline) || nowMs + 2 * HOUR_MS;
+    const waitingHours =
+      token.status === 'charging' || token.status === 'checked_in'
+        ? 0
+        : Math.max(0, (nowMs - requestedMs) / HOUR_MS);
+    const isLongTrip = token.situation === 'long_trip' || token.trip_distance_km >= 150;
+    const ev = evaluateVehiclePriority(
+      {
+        id: String(token.id),
+        batteryCapacityKwh: token.battery_capacity_kwh,
+        socPct: token.current_soc_pct,
+        minRequiredSocPct: token.min_required_soc_pct,
+        targetSocPct: token.target_soc_pct,
+        chargingEfficiency: SCHEDULER_DEFAULTS.defaultEfficiency,
+        maxAcceptKw: token.max_accept_kw,
+        compatibleConnectors: [token.connector_type],
+        arrivalSimHours: requestedMs / HOUR_MS,
+        stayDurationHours: Math.max(0.25, (deadlineMs - requestedMs) / HOUR_MS),
+        departureDeadlineHours: deadlineMs / HOUR_MS,
+        userPriority: token.user_priority,
+        tripDistanceKm: token.trip_distance_km,
+        isLongTrip,
+        eventImportance: SITUATION_TO_EVENT[token.situation] ?? 'none',
+        waitingHours,
+      },
+      {
+        simElapsedHours: nowMs / HOUR_MS,
+        policy,
+        allocationRatio: 1.0,
+        availableGridKw: station.grid_capacity_kw,
+        chargers: virtualChargers,
+        config: SCHEDULER_DEFAULTS,
+      }
+    );
+    const boost = Math.min(9, Math.max(0, Number(token.bonus_points_redeemed || 0) * 0.3));
+    if (boost > 0) {
+      ev.priorityScore = Number((ev.priorityScore + boost).toFixed(2));
+      ev.priorityBand = Math.floor(ev.priorityScore / SCHEDULER_DEFAULTS.priorityBandWidth);
+      ev.priorityBreakdown = { ...ev.priorityBreakdown, bonusPointsBoost: boost };
+    }
+    const energyNeededKwh = calculateEnergyNeededKwh(
+      token.battery_capacity_kwh,
+      token.current_soc_pct,
+      token.target_soc_pct
+    );
+    return {
+      token,
+      priorityScore: ev.priorityScore,
+      priorityBand: ev.priorityBand,
+      energyNeededKwh: Number(energyNeededKwh.toFixed(2)),
+      factorSummary: buildFactorSummary(token, ev),
+      evaluation: ev,
+    };
+  });
+
+  ranked.sort((a, b) => compareScheduledVehicles(a.evaluation, b.evaluation, SCHEDULER_DEFAULTS));
+  return ranked;
+}
+
 export function computeStationTokenSchedule(
   station: StationRecord,
   activeTokens: TokenRecord[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  policyOverride?: AllocationPolicy
 ): ComputedTokenUpdate[] {
   if (activeTokens.length === 0) return [];
 
-  const policy = stationPolicy(station.category);
+  const policy = stationPolicy(station.category, policyOverride);
   const effectiveBayRateKw = Math.max(3.3, station.max_bay_kw);
   const virtualChargers = Array.from({ length: station.total_bays }, (_, i) => ({
     chargerId: `BAY-${String(i + 1).padStart(2, '0')}`,
@@ -397,17 +521,47 @@ export function computeStationTokenSchedule(
     evalMap.set(token.id, ev);
   }
 
-  // Split into locked (already at bay / charging OR explicit user-booked slot) vs schedulable (auto-queued)
+  // Split into confirmed active tokens vs booking_pending tokens (24-hour confirmation gate)
+  const CONFIRM_WINDOW_MS = 24 * HOUR_MS;
   const isLockedToken = (t: TokenRecord) =>
-    t.status === 'charging' || t.status === 'checked_in' || Boolean(t.slot_locked);
-  const locked = activeTokens
+    t.status === 'charging' || t.status === 'checked_in' || t.status === 'paused' || (t.status !== 'booking_pending' && Boolean(t.slot_locked));
+  const computeBoost = (t: TokenRecord) =>
+    Math.min(9, Math.max(0, Number(t.bonus_points_redeemed || 0) * 0.3));
+  const derivePowerLevel = (kw: number): 'HIGH' | 'MEDIUM' | 'LOW' => {
+    const ratio = kw / Math.max(1, effectiveBayRateKw);
+    if (ratio >= 0.85) return 'HIGH';
+    if (ratio >= 0.55) return 'MEDIUM';
+    return 'LOW';
+  };
+  const deriveCost = (kwh: number, pwr: 'HIGH' | 'MEDIUM' | 'LOW') => {
+    const factor = pwr === 'LOW' ? 1.15 : pwr === 'MEDIUM' ? 1.05 : 1.0;
+    return Number((kwh * station.tariff_per_kwh * factor).toFixed(2));
+  };
+
+  // Apply capped bonus-point priority boost (never bypasses safety limits or min-charge protection)
+  for (const token of activeTokens) {
+    const ev = evalMap.get(token.id)!;
+    const boost = computeBoost(token);
+    if (boost > 0) {
+      ev.priorityScore = Number((ev.priorityScore + boost).toFixed(2));
+      ev.priorityBand = Math.floor(ev.priorityScore / SCHEDULER_DEFAULTS.priorityBandWidth);
+      ev.priorityBreakdown = { ...ev.priorityBreakdown, bonusPointsBoost: boost };
+    }
+  }
+
+  const confirmedActive = activeTokens.filter((t) => t.status !== 'booking_pending');
+  const pendingTokens = activeTokens
+    .filter((t) => t.status === 'booking_pending')
+    .sort((a, b) => compareScheduledVehicles(evalMap.get(a.id)!, evalMap.get(b.id)!, SCHEDULER_DEFAULTS));
+
+  const locked = confirmedActive
     .filter(isLockedToken)
     .sort((a, b) => {
       const aS = a.slot_start ? Date.parse(a.slot_start) : 0;
       const bS = b.slot_start ? Date.parse(b.slot_start) : 0;
       return aS - bS || a.id - b.id;
     });
-  const schedulable = activeTokens
+  const schedulable = confirmedActive
     .filter((t) => !isLockedToken(t))
     .sort((a, b) => compareScheduledVehicles(evalMap.get(a.id)!, evalMap.get(b.id)!, SCHEDULER_DEFAULTS));
 
@@ -415,7 +569,7 @@ export function computeStationTokenSchedule(
   for (const ch of virtualChargers) bayBookings.set(ch.bayId, []);
   const gridIntervals: PowerInterval[] = [];
   const results = new Map<number, ComputedTokenUpdate>();
-  const rankOrder = [...locked, ...schedulable];
+  const rankOrder = [...locked, ...schedulable, ...pendingTokens];
 
   // 2. Keep locked tokens anchored to their exact bay & time window so no driver is bumped or double-booked
   for (const token of locked) {
@@ -462,7 +616,7 @@ export function computeStationTokenSchedule(
     gridIntervals.push({ startMs, endMs, kw: safeKw });
 
     const nextStatus: TokenStatus =
-      token.status === 'charging' || token.status === 'checked_in'
+      token.status === 'charging' || token.status === 'checked_in' || token.status === 'paused'
         ? token.status
         : startMs <= nowMs + 10 * 60_000
           ? 'scheduled'
@@ -472,7 +626,12 @@ export function computeStationTokenSchedule(
         ? 'Charging'
         : token.status === 'checked_in'
           ? 'Checked in'
-          : 'Reserved slot locked';
+          : token.status === 'paused'
+            ? 'Paused (progress saved)'
+            : 'Reserved slot locked';
+    const pwrLevel = derivePowerLevel(safeKw);
+    const estCostInr = deriveCost(energyKwh, pwrLevel);
+    const readiness = ev.minChargeWarning ? 'at_risk' : token.status === 'charging' ? 'charging' : 'on_track';
 
     results.set(token.id, {
       id: token.id,
@@ -487,10 +646,15 @@ export function computeStationTokenSchedule(
       priority_band: ev.priorityBand,
       queue_position: rankOrder.findIndex((x) => x.id === token.id) + 1,
       priority_breakdown: ev.priorityBreakdown,
-      explanation: `${explanationPrefix} at ${bay} (${safeKw.toFixed(1)} kW exclusive) · ${buildFactorSummary(token, ev)}.`,
+      explanation: `${explanationPrefix} at ${bay} (${safeKw.toFixed(1)} kW ${pwrLevel}) · ${buildFactorSummary(token, ev)}.`,
       min_charge_warning: ev.minChargeWarning,
       fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
       status: nextStatus,
+      power_level: pwrLevel,
+      estimated_cost_inr: estCostInr,
+      readiness_status: readiness,
+      confirm_after: null,
+      pending_reason: null,
     });
   }
 
@@ -620,6 +784,10 @@ export function computeStationTokenSchedule(
     const capNote = chosenKw < idealSafeKw - 0.5 ? ` (grid-capped from ${idealSafeKw.toFixed(0)} kW)` : '';
     const explanation = `${slotText} · ${chosenKw.toFixed(1)} kW${capNote} · Rank #${queuePos} (${ev.priorityScore} pts: ${buildFactorSummary(token, ev)}).`;
 
+    const pwrLevel = derivePowerLevel(chosenKw);
+    const estCostInr = deriveCost(energyKwh, pwrLevel);
+    const readiness = minChargeWarning ? 'at_risk' : isImmediate ? 'ready' : 'on_track';
+
     results.set(token.id, {
       id: token.id,
       energy_needed_kwh: Number(energyKwh.toFixed(2)),
@@ -637,7 +805,130 @@ export function computeStationTokenSchedule(
       min_charge_warning: minChargeWarning,
       fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
       status: nextStatus,
+      power_level: pwrLevel,
+      estimated_cost_inr: estCostInr,
+      readiness_status: readiness,
+      confirm_after: null,
+      pending_reason: null,
     });
+  }
+
+  // 4. Evaluate booking_pending queue (24-hour confirmation gate + per-bay algorithm arbitration)
+  const claimedByPending: Array<{ bayId: string; startMs: number; endMs: number; tokenCode: string; score: number; summary: string }> = [];
+  for (let pIdx = 0; pIdx < pendingTokens.length; pIdx += 1) {
+    const token = pendingTokens[pIdx];
+    const ev = evalMap.get(token.id)!;
+    const energyKwh = calculateEnergyNeededKwh(
+      token.battery_capacity_kwh,
+      token.current_soc_pct,
+      token.target_soc_pct
+    );
+    const minEnergyKwh = calculateEnergyNeededKwh(
+      token.battery_capacity_kwh,
+      token.current_soc_pct,
+      token.min_required_soc_pct
+    );
+    const safeKw = Math.max(
+      3.3,
+      computeSafeChargingPowerKw({
+        chargerRatedKw: effectiveBayRateKw,
+        vehicleMaxAcceptKw: token.max_accept_kw,
+        policy,
+        gridCapKw: station.grid_capacity_kw,
+      })
+    );
+    const pwrLevel = derivePowerLevel(safeKw);
+    const estCostInr = deriveCost(energyKwh, pwrLevel);
+    const startIso = token.requested_start || token.slot_start || new Date(nowMs + HOUR_MS).toISOString();
+    const startMs = Date.parse(startIso) || nowMs + HOUR_MS;
+    const estMin = Math.max(
+      MIN_DURATION_MIN,
+      Math.ceil(estimateChargingTimeHours(energyKwh, safeKw, SCHEDULER_DEFAULTS.defaultEfficiency) * 60)
+    );
+    const endIso = token.requested_end || token.slot_end || new Date(startMs + estMin * 60_000).toISOString();
+    const endMs = Math.max(startMs + MIN_DURATION_MIN * 60_000, Date.parse(endIso) || startMs + estMin * 60_000);
+    const queuePos = locked.length + schedulable.length + pIdx + 1;
+
+    const within24h = startMs - nowMs <= CONFIRM_WINDOW_MS;
+    const preferredBay = token.assigned_bay && bayBookings.has(token.assigned_bay) ? token.assigned_bay : null;
+    const openBayObj = preferredBay
+      ? bayBookings.get(preferredBay)!.every((b) => !overlaps(startMs, endMs, b.startMs, b.endMs))
+        ? { bayId: preferredBay }
+        : null
+      : virtualChargers.find((ch) =>
+          bayBookings.get(ch.bayId)!.every((b) => !overlaps(startMs, endMs, b.startMs, b.endMs))
+        ) || null;
+
+    if (within24h && openBayObj) {
+      // Auto-confirm inside 24h window for the highest-ranked eligible vehicle on this bay/window
+      const confirmedStatus: TokenStatus = startMs <= nowMs + 10 * 60_000 ? 'scheduled' : 'waiting';
+      bayBookings.get(openBayObj.bayId)!.push({ startMs, endMs });
+      gridIntervals.push({ startMs, endMs, kw: safeKw });
+      claimedByPending.push({
+        bayId: openBayObj.bayId,
+        startMs,
+        endMs,
+        tokenCode: token.token_code,
+        score: ev.priorityScore,
+        summary: buildFactorSummary(token, ev),
+      });
+      results.set(token.id, {
+        id: token.id,
+        energy_needed_kwh: Number(energyKwh.toFixed(2)),
+        min_energy_needed_kwh: Number(minEnergyKwh.toFixed(2)),
+        slot_start: new Date(startMs).toISOString(),
+        slot_end: new Date(endMs).toISOString(),
+        assigned_bay: openBayObj.bayId,
+        allocated_kw: Number(safeKw.toFixed(1)),
+        estimated_minutes: Math.max(MIN_DURATION_MIN, Math.round((endMs - startMs) / 60_000)),
+        priority_score: ev.priorityScore,
+        priority_band: ev.priorityBand,
+        queue_position: queuePos,
+        priority_breakdown: ev.priorityBreakdown,
+        explanation: `Confirmed at ${openBayObj.bayId} via ${policy.replace('_', ' ')} algorithm (${safeKw.toFixed(1)} kW ${pwrLevel}, ${ev.priorityScore} pts: ${buildFactorSummary(token, ev)}).`,
+        min_charge_warning: ev.minChargeWarning,
+        fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
+        status: confirmedStatus,
+        power_level: pwrLevel,
+        estimated_cost_inr: estCostInr,
+        readiness_status: ev.minChargeWarning ? 'at_risk' : 'on_track',
+        confirm_after: null,
+        pending_reason: null,
+      });
+    } else {
+      const confirmAfter = within24h ? null : new Date(startMs - CONFIRM_WINDOW_MS).toISOString();
+      const outrankedBy = preferredBay
+        ? claimedByPending.find((c) => c.bayId === preferredBay && overlaps(startMs, endMs, c.startMs, c.endMs))
+        : null;
+      const pendingReason = !within24h
+        ? `Waiting until 24 hours before charging start (${new Date(confirmAfter!).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}) to confirm.`
+        : outrankedBy
+          ? `Outranked by ${outrankedBy.tokenCode} (${outrankedBy.score} pts vs ${ev.priorityScore} pts — ${outrankedBy.summary}) on ${preferredBay}.`
+          : token.pending_reason || 'All compatible bays are occupied for this slot window. Queued as pending.';
+      results.set(token.id, {
+        id: token.id,
+        energy_needed_kwh: Number(energyKwh.toFixed(2)),
+        min_energy_needed_kwh: Number(minEnergyKwh.toFixed(2)),
+        slot_start: new Date(startMs).toISOString(),
+        slot_end: new Date(endMs).toISOString(),
+        assigned_bay: token.assigned_bay || virtualChargers[0].bayId,
+        allocated_kw: Number(safeKw.toFixed(1)),
+        estimated_minutes: Math.max(MIN_DURATION_MIN, Math.round((endMs - startMs) / 60_000)),
+        priority_score: ev.priorityScore,
+        priority_band: ev.priorityBand,
+        queue_position: queuePos,
+        priority_breakdown: ev.priorityBreakdown,
+        explanation: `Booking pending · ${pendingReason}`,
+        min_charge_warning: ev.minChargeWarning,
+        fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
+        status: 'booking_pending',
+        power_level: pwrLevel,
+        estimated_cost_inr: estCostInr,
+        readiness_status: 'pending_24h',
+        confirm_after: confirmAfter,
+        pending_reason: pendingReason,
+      });
+    }
   }
 
   return rankOrder.map((t) => results.get(t.id)!);

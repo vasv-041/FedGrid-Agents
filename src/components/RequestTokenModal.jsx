@@ -2,8 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchStationAvailability, formatApiError, requestToken } from '../api/appClient';
-import { CATEGORY_TEXT, formatTimeShort } from './TokenPassCard';
+import {
+  claimSkipDayReward,
+  fetchStationAvailability,
+  formatApiError,
+  previewToken,
+  requestToken,
+} from '../api/appClient';
+import { CATEGORY_TEXT, formatDateTimeShort, formatTimeShort } from './TokenPassCard';
 import { getStationImage } from '../utils/stationMedia';
 
 const SLOT_DURATION_PRESETS = [
@@ -95,12 +101,16 @@ export default function RequestTokenModal({
   const [maxAcceptKw, setMaxAcceptKw] = useState(60);
 
   const [currentSoc, setCurrentSoc] = useState(30);
-  const [targetSoc, setTargetSoc] = useState(primaryVehicle?.default_target_soc ?? 80);
+  const [targetSoc, setTargetSoc] = useState(primaryVehicle?.default_target_soc ?? 100);
   const [minSoc, setMinSoc] = useState(primaryVehicle?.default_min_soc ?? 45);
   const [situation, setSituation] = useState('regular');
   const [userPriority, setUserPriority] = useState('normal');
   const [tripDistanceKm, setTripDistanceKm] = useState(40);
   const [deadlineHours, setDeadlineHours] = useState(3);
+  const [redeemBonus, setRedeemBonus] = useState(0);
+  const [skipDayBusy, setSkipDayBusy] = useState(false);
+  const [skipDayMessage, setSkipDayMessage] = useState('');
+  const [preview, setPreview] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -119,10 +129,14 @@ export default function RequestTokenModal({
       setStartTime(defaults.startTime);
       setEndTime(defaults.endTime);
       setDurationMin(60);
+      setRedeemBonus(0);
+      setSkipDayMessage('');
       if (primaryVehicle) {
         setSelectedVehicleId(primaryVehicle.id);
         setMinSoc(primaryVehicle.default_min_soc ?? 45);
         setTargetSoc(primaryVehicle.default_target_soc ?? 100);
+      } else {
+        setTargetSoc(100);
       }
     }
   }, [open, initialStationId, initialBay, initialDate, stations, primaryVehicle, defaults]);
@@ -211,8 +225,70 @@ export default function RequestTokenModal({
   const hasConflict =
     bookingMode === 'slot' &&
     Boolean(selectedBayInfo && selectedBayInfo.conflict && !slotDurationInvalid);
+  const canContendSlot = Boolean(
+    hasConflict &&
+      preview?.contention_preview?.contested &&
+      preview?.contention_preview?.can_contend_algorithm
+  );
+  const conflictIsPhysical = Boolean(
+    hasConflict && preview?.contention_preview?.physically_locked
+  );
+  const POLICY_NAMES = {
+    cost_first: 'Cost First',
+    green_first: 'Green First',
+    battery_preserving: 'Battery Preserving',
+  };
+  const activePolicyLabel =
+    POLICY_NAMES[preview?.allocation_policy || station?.allocation_policy] || 'Green First';
 
   const freeBayCount = (availability?.bays || []).filter((b) => !b.conflict).length;
+
+  // Fetch live algorithm preview (power level, 24h gate, min charge, shortfall, bonus)
+  useEffect(() => {
+    if (!open || !station?.id) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      previewToken({
+        station_id: station.id,
+        assigned_bay: bookingMode === 'slot' ? selectedBay : undefined,
+        slot_start: bookingMode === 'slot' ? slotStartIso : undefined,
+        slot_end: bookingMode === 'slot' ? slotEndIso : undefined,
+        battery_capacity_kwh: effBattery,
+        max_accept_kw: effMaxKw,
+        current_soc_pct: Number(currentSoc),
+        target_soc_pct: Number(targetSoc),
+        min_required_soc_pct: Number(minSoc),
+        situation,
+        trip_distance_km: Number(tripDistanceKm) || 0,
+        redeem_bonus_points: Number(redeemBonus) || 0,
+      })
+        .then((data) => {
+          if (!cancelled) setPreview(data);
+        })
+        .catch(() => {
+          if (!cancelled) setPreview(null);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    open,
+    station?.id,
+    bookingMode,
+    selectedBay,
+    slotStartIso,
+    slotEndIso,
+    effBattery,
+    effMaxKw,
+    currentSoc,
+    targetSoc,
+    minSoc,
+    situation,
+    tripDistanceKm,
+    redeemBonus,
+  ]);
 
   const estimate = useMemo(() => {
     const cur = Math.max(0, Math.min(99, Number(currentSoc) || 0));
@@ -251,9 +327,9 @@ export default function RequestTokenModal({
         setError('Please pick an end time after your start time.');
         return;
       }
-      if (hasConflict) {
+      if (conflictIsPhysical) {
         setError(
-          `${selectedBay} is already booked (${formatTimeShort(selectedBayInfo.conflict.slot_start)}–${formatTimeShort(selectedBayInfo.conflict.slot_end)}). Tap any green bay or another time.`
+          `${selectedBay} is currently in use (${formatTimeShort(selectedBayInfo.conflict.slot_start)}–${formatTimeShort(selectedBayInfo.conflict.slot_end)}). Pick a free bay or queue for another window.`
         );
         return;
       }
@@ -294,6 +370,8 @@ export default function RequestTokenModal({
         user_priority: userPriority,
         trip_distance_km: Number(tripDistanceKm) || 0,
         departure_deadline: departureDeadline,
+        redeem_bonus_points: Number(redeemBonus) || 0,
+        allow_contention: true,
         ...(bookingMode === 'slot'
           ? {
               assigned_bay: selectedBay,
@@ -596,30 +674,57 @@ export default function RequestTokenModal({
 
                     {slotDurationInvalid ? (
                       <div className="callout callout-danger">End time must be after start time.</div>
-                    ) : hasConflict ? (
+                    ) : conflictIsPhysical ? (
                       <div className="callout callout-danger token-warning" role="alert">
                         <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                         <span>
-                          <strong>{selectedBay} is already booked</strong> from{' '}
+                          <strong>{selectedBay} is physically in use</strong> from{' '}
                           <span className="tabular">
                             {formatTimeShort(selectedBayInfo.conflict.slot_start)}–
                             {formatTimeShort(selectedBayInfo.conflict.slot_end)}
                           </span>
-                          . Tap any free green bay or pick a different time.
+                          . Active charging sessions are never interrupted—tap a green bay or choose another time.
+                        </span>
+                      </div>
+                    ) : hasConflict ? (
+                      <div className="callout callout-warning token-warning" role="status">
+                        <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>
+                          <strong>{selectedBay} already has a queued booking</strong> (
+                          <span className="tabular">
+                            {formatTimeShort(selectedBayInfo.conflict.slot_start)}–
+                            {formatTimeShort(selectedBayInfo.conflict.slot_end)}
+                          </span>
+                          ). You can pick another green bay or continue to{' '}
+                          <strong>queue &amp; run the {activePolicyLabel} algorithm</strong>—whichever EV has higher priority/urgency gets confirmed and the other moves to pending.
                         </span>
                       </div>
                     ) : selectedBayInfo ? (
                       <div className="callout callout-success token-warning">
                         <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
                         <span>
-                          <strong>{selectedBay} is free</strong> from{' '}
+                          <strong>No vehicle queued on {selectedBay}</strong> (
                           <span className="tabular">
                             {startTime}–{endTime}
                           </span>
-                          . We&apos;ll lock this slot exclusively for you.
+                          ). Any EV can confirm and charge right away.
                         </span>
                       </div>
                     ) : null}
+
+                    {preview?.confirmation_gate && !preview.confirmation_gate.within24h && (
+                      <div className="callout callout-warning token-warning" role="status">
+                        <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>
+                          <strong>24-hour confirmation rule:</strong> More than 24 hours away, so
+                          this request saves as <strong>Booking Pending</strong>. Eligible from{' '}
+                          <span className="tabular">
+                            {formatDateTimeShort(preview.confirmation_gate.confirmAfterIso)}
+                          </span>
+                          .
+                        </span>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="stack-md">
@@ -655,9 +760,9 @@ export default function RequestTokenModal({
                     type="button"
                     className="btn btn-primary"
                     onClick={goToStep2}
-                    disabled={hasConflict || slotDurationInvalid}
+                    disabled={conflictIsPhysical || slotDurationInvalid}
                   >
-                    Next: Car &amp; Battery
+                    {canContendSlot ? 'Contend: Car & Battery' : 'Next: Car & Battery'}
                   </button>
                 </div>
               </div>
@@ -914,6 +1019,74 @@ export default function RequestTokenModal({
                   )}
                 </div>
 
+                {/* Bonus Points & Skip-Day Incentive */}
+                <div className="battery-slider-box">
+                  <div className="field-label-row">
+                    <span className="field-label" style={{ marginBottom: 0 }}>
+                      Bonus points ({preview?.bonus?.available_points ?? 0} available)
+                    </span>
+                    <span className="tabular" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      Max {preview?.bonus?.max_redeemable ?? 30}/booking · Boost +{preview?.bonus?.priority_boost ?? 0}
+                    </span>
+                  </div>
+                  {(preview?.bonus?.available_points ?? 0) > 0 && (
+                    <input
+                      type="range"
+                      min="0"
+                      max={Math.min(
+                        preview?.bonus?.max_redeemable ?? 30,
+                        preview?.bonus?.available_points ?? 0
+                      )}
+                      value={redeemBonus}
+                      className="range-input"
+                      aria-label="Redeem bonus points for limited priority boost"
+                      onChange={(e) => setRedeemBonus(Number(e.target.value))}
+                    />
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      No paid priority boosts. Bonus points never bypass safety limits.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ minHeight: 32, fontSize: 12, padding: '4px 10px' }}
+                      disabled={skipDayBusy || !station?.id}
+                      onClick={async () => {
+                        setSkipDayBusy(true);
+                        setSkipDayMessage('');
+                        try {
+                          const res = await claimSkipDayReward({
+                            station_id: station.id,
+                            deferred_kwh: estimate.energyKwh,
+                          });
+                          setSkipDayMessage(
+                            `Skipped today: earned +${res.awarded_points} pts (est. grid savings ₹${res.estimated_grid_savings_inr}).`
+                          );
+                          setPreview((p) =>
+                            p
+                              ? { ...p, bonus: { ...p.bonus, available_points: res.bonus_points } }
+                              : p
+                          );
+                        } catch (err) {
+                          setSkipDayMessage(formatApiError(err, 'Already claimed skip-day reward today.'));
+                        } finally {
+                          setSkipDayBusy(false);
+                        }
+                      }}
+                    >
+                      {skipDayBusy
+                        ? 'Checking…'
+                        : `Skip Today (+${preview?.bonus?.skip_day_estimate?.bonusPoints ?? 10} pts)`}
+                    </button>
+                  </div>
+                  {skipDayMessage && (
+                    <div className="callout" style={{ marginTop: 8, fontSize: 12.5 }}>
+                      {skipDayMessage}
+                    </div>
+                  )}
+                </div>
+
                 {error && <div className="callout callout-danger">{error}</div>}
 
                 <div className="modal-actions">
@@ -970,13 +1143,82 @@ export default function RequestTokenModal({
                       {PURPOSE_OPTIONS.find((p) => p.key === situation)?.label || situation}
                     </strong>
                   </div>
+                  <div className="review-ticket-row">
+                    <span>Station policy</span>
+                    <strong>{activePolicyLabel}</strong>
+                  </div>
+                  <div className="review-ticket-row">
+                    <span>Grid power &amp; tariff</span>
+                    <strong className="tabular">
+                      {preview?.power_level || 'HIGH'} · {preview?.safe_kw ?? Math.round(estimate.safeKw)} kW · ₹
+                      {Number(preview?.dynamic_tariff_per_kwh ?? station?.tariff_per_kwh ?? 12).toFixed(2)}/kWh
+                    </strong>
+                  </div>
+                  <div className="review-ticket-row">
+                    <span>Minimum safe target</span>
+                    <strong className="tabular">
+                      {preview?.min_charge?.estimatedMinSocPct ?? minSoc}%
+                    </strong>
+                  </div>
+                  <div className="review-ticket-row">
+                    <span>Booking status</span>
+                    <strong>
+                      {canContendSlot
+                        ? 'Contested — Algorithm Decides'
+                        : preview?.confirmation_gate && !preview.confirmation_gate.canConfirm
+                          ? 'Booking Pending (24h gate)'
+                          : 'Ready to Confirm'}
+                    </strong>
+                  </div>
+                  {Number(redeemBonus) > 0 && (
+                    <div className="review-ticket-row">
+                      <span>Bonus points redeemed</span>
+                      <strong className="tabular">
+                        {redeemBonus} pts (+{preview?.bonus?.priority_boost ?? 0} boost)
+                      </strong>
+                    </div>
+                  )}
                   <div className="review-ticket-total">
                     <span>Estimated total</span>
-                    <strong className="tabular">₹{estimate.estCost.toFixed(0)}</strong>
+                    <strong className="tabular">
+                      ₹{Number(preview?.estimated_cost_inr ?? estimate.estCost).toFixed(0)}
+                    </strong>
                   </div>
                 </div>
 
-                {estimate.tightMinCharge && (
+                {canContendSlot && (
+                  <div className="callout callout-warning token-warning" role="status">
+                    <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>
+                      <strong>Simultaneous queue arbitration:</strong> Comparing your request against{' '}
+                      <span className="tabular">{preview.contention_preview.existing_token_code}</span>{' '}
+                      using the {activePolicyLabel} algorithm (Priority → Min-Charge → Deadline →
+                      Fairness → SJF → FIFO). Winner gets confirmed; runner-up waits as pending.
+                    </span>
+                  </div>
+                )}
+
+                {!canContendSlot && preview?.confirmation_gate && !preview.confirmation_gate.canConfirm && (
+                  <div className="callout callout-warning token-warning" role="status">
+                    <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{preview.confirmation_gate.reason}</span>
+                  </div>
+                )}
+
+                {preview?.min_charge?.shortfallWarning && (
+                  <div className="callout callout-warning token-warning" role="alert">
+                    <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{preview.min_charge.shortfallWarning}</span>
+                  </div>
+                )}
+
+                {preview?.min_charge?.uncertaintyNote && !preview?.min_charge?.shortfallWarning && (
+                  <div className="callout token-warning">
+                    <span>{preview.min_charge.uncertaintyNote}</span>
+                  </div>
+                )}
+
+                {!preview?.min_charge?.shortfallWarning && estimate.tightMinCharge && (
                   <div className="callout callout-warning token-warning" role="alert">
                     <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
@@ -993,7 +1235,13 @@ export default function RequestTokenModal({
                     Back
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? 'Confirming…' : 'Confirm & Get Token'}
+                    {submitting
+                      ? 'Submitting…'
+                      : canContendSlot
+                        ? 'Queue & Run Algorithm'
+                        : preview?.confirmation_gate && !preview.confirmation_gate.canConfirm
+                          ? 'Submit Pending Request'
+                          : 'Confirm & Get Token'}
                   </button>
                 </div>
               </div>

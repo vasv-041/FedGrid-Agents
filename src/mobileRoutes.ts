@@ -3,6 +3,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import type { Express, Request } from 'express';
 import type { FedGridStore } from './fedGridStore.ts';
+import { ACTIVE_TOKEN_STATUSES } from './tokenScheduler.ts';
 
 const APP_VERSION = '1.0.0';
 const VERSION_CODE = 1;
@@ -168,9 +169,10 @@ export function registerMobileRoutes(app: Express, getStore: () => FedGridStore)
     const store = getStore();
     const stations = store.listStations();
     const totalBays = stations.reduce((sum, s) => sum + Number(s.total_bays || 0), 0);
+    const placeholders = ACTIVE_TOKEN_STATUSES.map(() => '?').join(',');
     const activeRow = store.db
-      .prepare("SELECT COUNT(*) AS c FROM ev_tokens WHERE status IN ('waiting','ready','charging')")
-      .get() as { c: number } | undefined;
+      .prepare(`SELECT COUNT(*) AS c FROM ev_tokens WHERE status IN (${placeholders})`)
+      .get(...ACTIVE_TOKEN_STATUSES) as { c: number } | undefined;
     const apk = findValidCompiledApk();
     const appUrl = resolvePublicAppUrl(req);
 
