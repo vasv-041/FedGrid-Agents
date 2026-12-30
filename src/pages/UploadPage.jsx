@@ -12,6 +12,7 @@ import {
 } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { PanelSkeleton } from '../components/Skeleton';
+import FirebaseSyncPanel from '../components/FirebaseSyncPanel';
 
 const POLICY_LABELS = {
   cost_first: 'Cost first',
@@ -653,6 +654,8 @@ export default function UploadPage() {
           </section>
         </>
       ) : null}
+
+      <FirebaseSyncPanel compact />
     </div>
   );
 }

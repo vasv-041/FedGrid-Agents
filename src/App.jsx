@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthProvider } from './context/AuthContext';
+import { FirebaseProvider } from './context/FirebaseContext';
 import AppShell from './components/AppShell';
 import Layout from './components/Layout';
 import CinematicIntro from './components/CinematicIntro';
@@ -87,9 +88,11 @@ export default function App() {
   return (
     <AppProvider>
       <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <FirebaseProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </FirebaseProvider>
       </AuthProvider>
     </AppProvider>
   );

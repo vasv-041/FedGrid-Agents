@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { fetchMyTokens, formatApiError, lookupToken } from '../api/appClient';
 import { CATEGORY_TEXT, STATUS_META, formatDateTimeShort } from '../components/TokenPassCard';
+import FirebaseSyncPanel from '../components/FirebaseSyncPanel';
 
 export default function ProfilePage() {
   const {
@@ -732,6 +733,8 @@ export default function ProfilePage() {
           </section>
         </>
       )}
+
+      <FirebaseSyncPanel />
     </div>
   );
 }
