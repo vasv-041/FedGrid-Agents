@@ -243,17 +243,91 @@ export function registerRealAppRoutes(
       .run(`station_policy:${stationId}`, policy);
   }
 
+  function findBayOccupant(
+    store: FedGridStore,
+    stationId: string,
+    bayId: string | null,
+    excludeTokenId: number
+  ): TokenRecord | null {
+    if (!bayId) return null;
+    const active = store.getActiveTokensForStation(stationId);
+    return (
+      active.find(
+        (t) =>
+          t.id !== excludeTokenId &&
+          t.assigned_bay === bayId &&
+          (t.status === 'charging' || t.status === 'checked_in' || t.status === 'paused')
+      ) || null
+    );
+  }
+
   function rebalanceStation(store: FedGridStore, stationId: string) {
     const station = store.getStation(stationId);
     if (!station) return [];
     const policy = getStationPolicy(store, station);
-    const activeTokens = store.getActiveTokensForStation(stationId);
+    const before = new Map(store.getActiveTokensForStation(stationId).map((t) => [t.id, t]));
+    const activeTokens = [...before.values()];
     const updates = computeStationTokenSchedule(station, activeTokens, Date.now(), policy);
     if (updates.length > 0) {
       store.applyScheduleUpdates(updates);
+      const nowIso = new Date().toISOString();
+      for (const u of updates) {
+        const prev = before.get(u.id);
+        if (prev && prev.status === 'booking_pending' && (u.status === 'waiting' || u.status === 'scheduled')) {
+          const agentHash =
+            onLedgerEvent?.('SCHEDULE_APPROVED', {
+              event: 'AGENT_AUTO_CONFIRM',
+              decided_by: 'fedgrid_station_agent',
+              station_id: stationId,
+              bay_id: u.assigned_bay,
+              policy,
+              token_code: prev.token_code,
+              priority_score: u.priority_score,
+            }) ?? null;
+          if (agentHash) {
+            store.db.prepare('UPDATE ev_tokens SET ledger_hash=? WHERE id=?').run(agentHash, prev.id);
+          }
+          store.db
+            .prepare(
+              `INSERT OR IGNORE INTO ev_notifications
+                (user_id, token_code, type, severity, title, message, dedupe_key, action_petition_id, is_read, created_at)
+               VALUES (?, ?, 'booking_confirmed', 'success', ?, ?, ?, NULL, 0, ?)`
+            )
+            .run(
+              prev.user_id,
+              prev.token_code,
+              `Agent confirmed · ${u.assigned_bay || 'Bay'}`,
+              `FedGrid Agent confirmed ${prev.token_code} at ${station.name} under ${policy.replace('_', ' ')} policy.`,
+              `agent_confirm:${prev.token_code}:${u.assigned_bay || 'bay'}`,
+              nowIso
+            );
+        }
+      }
     }
     return store.getActiveTokensForStation(stationId);
   }
+
+  // Autonomous FedGrid Agent sweep: checks pending bookings inside 24h window and confirms winners
+  const agentInterval = setInterval(() => {
+    try {
+      const store = getStore();
+      const pendingStations = store.db
+        .prepare("SELECT DISTINCT station_id FROM ev_tokens WHERE status='booking_pending'")
+        .all()
+        .map((r: any) => String(r.station_id));
+      if (pendingStations.length > 0) {
+        store.transaction(() => {
+          for (const sid of pendingStations) rebalanceStation(store, sid);
+        });
+        for (const sid of pendingStations) {
+          broadcastUpdate('queue_updated', { station_id: sid, action: 'agent_sweep' });
+        }
+      }
+    } catch {
+      // Ignore transient sweep errors while server initializes
+    }
+  }, 30_000);
+  if (typeof agentInterval.unref === 'function') agentInterval.unref();
 
   // -------------------- Real-Time SSE Stream --------------------
 
@@ -1492,45 +1566,10 @@ export function registerRealAppRoutes(
     res.json({ token: { ...updated.token, is_mine: true } });
   }
 
-  app.post('/api/tokens/:idOrCode/confirm', (req, res) => {
-    mutateOwnedToken(req, res, (store, token) => {
-      if (token.status !== 'booking_pending') {
-        return { error: `Booking is already ${token.status}.`, statusCode: 409 };
-      }
-      const nowMs = Date.now();
-      const station = store.getStation(token.station_id);
-      if (!station) return { error: 'Station not found.', statusCode: 404 };
-      const startMs = Date.parse(token.requested_start || token.slot_start || '') || nowMs + 3_600_000;
-      const endMs = Date.parse(token.requested_end || token.slot_end || '') || startMs + 3_600_000;
-      const active = store.getActiveTokensForStation(token.station_id);
-      const validBays = buildStationBayIds(station.total_bays);
-      const openBay = token.assigned_bay && !findOverlappingBooking(active, token.assigned_bay, startMs, endMs, token.id)
-        ? token.assigned_bay
-        : validBays.find((b) => !findOverlappingBooking(active, b, startMs, endMs, token.id)) || null;
-      const hasCompetingPending = active.some(
-        (t) =>
-          t.id !== token.id &&
-          t.status === 'booking_pending' &&
-          (Date.parse(t.requested_start || t.slot_start || '') || 0) < startMs
-      );
-      const gate = evaluateConfirmationGate(startMs, nowMs, Boolean(openBay), hasCompetingPending);
-      if (!gate.canConfirm) {
-        return { error: gate.reason || 'Booking cannot be confirmed yet.', statusCode: 409 };
-      }
-      const nextStatus = startMs <= nowMs + 10 * 60_000 ? 'scheduled' : 'waiting';
-      const confirmHash = buildPrivacySafeAuditHash('BOOKING_CONFIRMED', {
-        token_code: token.token_code,
-        station_id: token.station_id,
-        assigned_bay: openBay,
-        status: nextStatus,
-        ts: new Date(nowMs).toISOString(),
-      });
-      store.db
-        .prepare(
-          "UPDATE ev_tokens SET status=?, assigned_bay=?, slot_locked=1, confirm_after=NULL, pending_reason=NULL, readiness_status='on_track', ledger_hash=?, updated_at=? WHERE id=?"
-        )
-        .run(nextStatus, openBay, confirmHash, new Date(nowMs).toISOString(), token.id);
-      return { status: nextStatus };
+  app.post('/api/tokens/:idOrCode/confirm', (_req, res) => {
+    res.status(403).json({
+      message:
+        'Booking confirmation is handled autonomously by FedGrid scheduling agents inside the 24-hour window. Drivers cannot manually confirm slots.',
     });
   });
 
@@ -1540,8 +1579,15 @@ export function registerRealAppRoutes(
         return {
           error:
             token.status === 'booking_pending'
-              ? 'This booking is still pending confirmation (within 24h of charging start).'
+              ? 'This booking is awaiting autonomous confirmation by the FedGrid Agent (within 24h of start).'
               : `Cannot check in a token that is ${token.status}.`,
+          statusCode: 409,
+        };
+      }
+      const occupant = findBayOccupant(store, token.station_id, token.assigned_bay, token.id);
+      if (occupant) {
+        return {
+          error: `${token.assigned_bay} is currently occupied by ${occupant.token_code}. Two vehicles cannot charge at the same bay at the same time.`,
           statusCode: 409,
         };
       }
@@ -1555,7 +1601,20 @@ export function registerRealAppRoutes(
   app.post('/api/tokens/:idOrCode/start', (req, res) => {
     mutateOwnedToken(req, res, (store, token) => {
       if (!['scheduled', 'waiting', 'checked_in', 'paused'].includes(token.status)) {
-        return { error: `Cannot start charging when token is ${token.status}.`, statusCode: 409 };
+        return {
+          error:
+            token.status === 'booking_pending'
+              ? 'Awaiting autonomous confirmation by the FedGrid Agent before charging can start.'
+              : `Cannot start charging when token is ${token.status}.`,
+          statusCode: 409,
+        };
+      }
+      const occupant = findBayOccupant(store, token.station_id, token.assigned_bay, token.id);
+      if (occupant) {
+        return {
+          error: `${token.assigned_bay} is currently occupied by ${occupant.token_code}. Two vehicles cannot charge at the same bay at the same time.`,
+          statusCode: 409,
+        };
       }
       const nowIso = new Date().toISOString();
       store.db
@@ -1602,6 +1661,13 @@ export function registerRealAppRoutes(
     mutateOwnedToken(req, res, (store, token) => {
       if (token.status !== 'paused') {
         return { error: `Only paused sessions can be resumed (currently ${token.status}).`, statusCode: 409 };
+      }
+      const occupant = findBayOccupant(store, token.station_id, token.assigned_bay, token.id);
+      if (occupant) {
+        return {
+          error: `${token.assigned_bay} is currently occupied by ${occupant.token_code}. Two vehicles cannot charge at the same bay at the same time.`,
+          statusCode: 409,
+        };
       }
       const nowIso = new Date().toISOString();
       const resumeHash = buildPrivacySafeAuditHash('CHARGING_RESUMED', {

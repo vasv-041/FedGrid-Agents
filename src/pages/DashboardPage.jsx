@@ -5,7 +5,6 @@ import {
   cancelToken,
   checkInToken,
   completeTokenCharging,
-  confirmToken,
   fetchMyTokens,
   fetchStations,
   fetchStatsOverview,
@@ -262,7 +261,6 @@ export default function DashboardPage() {
                 key={token.token_code}
                 token={token}
                 busyAction={busyAction}
-                onConfirm={(t) => runTokenAction(t, confirmToken, 'Booking confirmed')}
                 onCheckIn={(t) => runTokenAction(t, checkInToken, 'Checked in at bay')}
                 onStart={(t) => runTokenAction(t, startTokenCharging, 'Charging started')}
                 onPause={(t) => runTokenAction(t, pauseTokenCharging, 'Charging paused safely')}
@@ -450,10 +448,10 @@ export default function DashboardPage() {
             addToast(
               isPending ? 'info' : 'success',
               isPending
-                ? `Pending request saved · ${token.token_code}`
-                : `Booking confirmed · ${token.token_code}`,
+                ? `Submitted to agent (pending) · ${token.token_code}`
+                : `Agent confirmed slot · ${token.token_code}`,
               isPending
-                ? token.pending_reason || 'Eligible inside the 24-hour window if a compatible bay is free.'
+                ? token.pending_reason || 'FedGrid Agent will confirm inside the 24-hour window if a compatible bay is free.'
                 : `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
             );
           }

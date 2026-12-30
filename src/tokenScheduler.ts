@@ -554,12 +554,15 @@ export function computeStationTokenSchedule(
     .filter((t) => t.status === 'booking_pending')
     .sort((a, b) => compareScheduledVehicles(evalMap.get(a.id)!, evalMap.get(b.id)!, SCHEDULER_DEFAULTS));
 
+  const isPhysicalToken = (t: TokenRecord) =>
+    t.status === 'charging' || t.status === 'checked_in' || t.status === 'paused';
   const locked = confirmedActive
     .filter(isLockedToken)
     .sort((a, b) => {
-      const aS = a.slot_start ? Date.parse(a.slot_start) : 0;
-      const bS = b.slot_start ? Date.parse(b.slot_start) : 0;
-      return aS - bS || a.id - b.id;
+      const aPhys = isPhysicalToken(a) ? 0 : 1;
+      const bPhys = isPhysicalToken(b) ? 0 : 1;
+      if (aPhys !== bPhys) return aPhys - bPhys;
+      return compareScheduledVehicles(evalMap.get(a.id)!, evalMap.get(b.id)!, SCHEDULER_DEFAULTS);
     });
   const schedulable = confirmedActive
     .filter((t) => !isLockedToken(t))
@@ -612,6 +615,39 @@ export function computeStationTokenSchedule(
 
     // Reserve exact [startMs, endMs) without inflating buffer so back-to-back explicit slots remain valid
     const reserveEndMs = explicitLocked ? endMs : endMs + TURNOVER_BUFFER_MS;
+    const bayConflict = bayBookings.get(bay)!.some((b) => overlaps(startMs, reserveEndMs, b.startMs, b.endMs));
+
+    // Strict zero-overlap invariant: two vehicles can never share the same bay at the same time
+    if (bayConflict && !isPhysicalToken(token)) {
+      const pwrLevel = derivePowerLevel(safeKw);
+      const estCostInr = deriveCost(energyKwh, pwrLevel);
+      const reason = `Agent held this request as pending because ${bay} is already assigned during this window (two EVs cannot charge at the same bay at the same time).`;
+      results.set(token.id, {
+        id: token.id,
+        energy_needed_kwh: Number(energyKwh.toFixed(2)),
+        min_energy_needed_kwh: Number(minEnergyKwh.toFixed(2)),
+        slot_start: new Date(startMs).toISOString(),
+        slot_end: new Date(endMs).toISOString(),
+        assigned_bay: bay,
+        allocated_kw: Number(safeKw.toFixed(1)),
+        estimated_minutes: estMinutes,
+        priority_score: ev.priorityScore,
+        priority_band: ev.priorityBand,
+        queue_position: rankOrder.findIndex((x) => x.id === token.id) + 1,
+        priority_breakdown: ev.priorityBreakdown,
+        explanation: `Pending agent arbitration · ${reason}`,
+        min_charge_warning: ev.minChargeWarning,
+        fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
+        status: 'booking_pending',
+        power_level: pwrLevel,
+        estimated_cost_inr: estCostInr,
+        readiness_status: 'pending_24h',
+        confirm_after: null,
+        pending_reason: reason,
+      });
+      continue;
+    }
+
     bayBookings.get(bay)!.push({ startMs, endMs: reserveEndMs });
     gridIntervals.push({ startMs, endMs, kw: safeKw });
 
@@ -885,7 +921,7 @@ export function computeStationTokenSchedule(
         priority_band: ev.priorityBand,
         queue_position: queuePos,
         priority_breakdown: ev.priorityBreakdown,
-        explanation: `Confirmed at ${openBayObj.bayId} via ${policy.replace('_', ' ')} algorithm (${safeKw.toFixed(1)} kW ${pwrLevel}, ${ev.priorityScore} pts: ${buildFactorSummary(token, ev)}).`,
+        explanation: `Agent confirmed at ${openBayObj.bayId} via ${policy.replace('_', ' ')} algorithm (${safeKw.toFixed(1)} kW ${pwrLevel}, ${ev.priorityScore} pts: ${buildFactorSummary(token, ev)}).`,
         min_charge_warning: ev.minChargeWarning,
         fairness_boost: Number(ev.priorityBreakdown.fairnessAging.toFixed(2)),
         status: confirmedStatus,

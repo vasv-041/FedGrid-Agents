@@ -121,7 +121,6 @@ function TokenMatrixSvg({ code }) {
 export default function TokenPassCard({
   token,
   busyAction,
-  onConfirm,
   onCheckIn,
   onStart,
   onPause,
@@ -159,9 +158,6 @@ export default function TokenPassCard({
 
   const isPending = token.status === 'booking_pending';
   const isPaused = token.status === 'paused';
-  const confirmAfterMs = token.confirm_after ? Date.parse(token.confirm_after) : null;
-  const eligibleToConfirm =
-    isPending && (confirmAfterMs === null || !Number.isFinite(confirmAfterMs) || Date.now() >= confirmAfterMs);
 
   const slotStartMs = token.slot_start ? Date.parse(token.slot_start) : null;
   const withinCancelLockout =
@@ -382,21 +378,14 @@ export default function TokenPassCard({
       <div className="ticket-footer">
         <div className="ticket-actions">
           {isPending ? (
-            onConfirm && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busyAction === token.token_code || !eligibleToConfirm}
-                onClick={() => onConfirm(token)}
-                title={
-                  eligibleToConfirm
-                    ? 'Confirm booking now if a compatible bay is free'
-                    : `Eligible from ${formatDateTimeShort(token.confirm_after)}`
-                }
-              >
-                {eligibleToConfirm ? 'Confirm Slot' : 'Pending 24h Window'}
-              </button>
-            )
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled
+              title="Only FedGrid scheduling agents confirm bookings autonomously (one EV per bay at a time)."
+            >
+              Awaiting FedGrid Agent
+            </button>
           ) : token.status === 'scheduled' || token.status === 'waiting' ? (
             <>
               {canCheckIn && onCheckIn && (

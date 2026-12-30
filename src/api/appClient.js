@@ -187,11 +187,6 @@ export async function previewToken(payload) {
   return data;
 }
 
-export async function confirmToken(idOrCode) {
-  const { data } = await appClient.post(`/tokens/${encodeURIComponent(idOrCode)}/confirm`);
-  return data.token;
-}
-
 export async function pauseTokenCharging(idOrCode, deliveredKwh) {
   const { data } = await appClient.post(`/tokens/${encodeURIComponent(idOrCode)}/pause`, {
     ...(deliveredKwh !== undefined ? { delivered_kwh: deliveredKwh } : {}),

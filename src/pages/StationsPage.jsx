@@ -438,10 +438,10 @@ export default function StationsPage() {
             addToast(
               isPending ? 'info' : 'success',
               isPending
-                ? `Pending request saved · ${token.token_code}`
-                : `Booking confirmed · ${token.token_code}`,
+                ? `Submitted to agent (pending) · ${token.token_code}`
+                : `Agent confirmed slot · ${token.token_code}`,
               isPending
-                ? token.pending_reason || 'Eligible inside the 24-hour window if a compatible bay is free.'
+                ? token.pending_reason || 'FedGrid Agent will confirm inside the 24-hour window if a compatible bay is free.'
                 : `${token.assigned_bay} · ${formatTimeShort(token.slot_start)}–${formatTimeShort(token.slot_end)}`
             );
           }

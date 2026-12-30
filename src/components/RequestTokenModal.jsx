@@ -1161,13 +1161,13 @@ export default function RequestTokenModal({
                     </strong>
                   </div>
                   <div className="review-ticket-row">
-                    <span>Booking status</span>
+                    <span>Confirmation</span>
                     <strong>
                       {canContendSlot
-                        ? 'Contested — Algorithm Decides'
+                        ? 'Agent Arbitration (Contested)'
                         : preview?.confirmation_gate && !preview.confirmation_gate.canConfirm
-                          ? 'Booking Pending (24h gate)'
-                          : 'Ready to Confirm'}
+                          ? 'Awaiting Agent (24h gate)'
+                          : 'Agent Auto-Confirms'}
                     </strong>
                   </div>
                   {Number(redeemBonus) > 0 && (
@@ -1238,10 +1238,10 @@ export default function RequestTokenModal({
                     {submitting
                       ? 'Submitting…'
                       : canContendSlot
-                        ? 'Queue & Run Algorithm'
+                        ? 'Queue for Agent Arbitration'
                         : preview?.confirmation_gate && !preview.confirmation_gate.canConfirm
-                          ? 'Submit Pending Request'
-                          : 'Confirm & Get Token'}
+                          ? 'Submit to Agent (Pending)'
+                          : 'Submit to Agent'}
                   </button>
                 </div>
               </div>
